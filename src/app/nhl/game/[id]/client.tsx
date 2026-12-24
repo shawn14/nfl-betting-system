@@ -187,7 +187,7 @@ export default function NHLGameDetailClient() {
 
   // Win probability
   const adjustedHomeElo = homeElo + ELO_HOME_ADVANTAGE;
-  const homeWinProb = 1 / (1 + Math.pow(10, (awayElo - adjustedHomeElo) / 400));
+  const homeWinProb = prediction?.homeWinProbability ?? 1 / (1 + Math.pow(10, (awayElo - adjustedHomeElo) / 400));
 
   // Edge calculations - use prediction values
   const vegasSpread = prediction?.vegasSpread;
@@ -258,7 +258,7 @@ export default function NHLGameDetailClient() {
                   <div className={`mt-2 p-2 rounded text-center ${Math.abs(spreadEdge) >= 1.5 ? 'bg-green-100 border border-green-300' : 'bg-gray-100 border border-gray-200'}`}>
                     <div className="font-mono text-lg text-gray-900">{formatSpread(spreadEdge)}</div>
                     <div className="text-xs font-medium text-gray-700">
-                      {spreadEdge > 0 ? `Pick ${home.abbreviation}` : `Pick ${away.abbreviation}`}
+                      {spreadEdge === 0 ? 'No pick' : spreadEdge > 0 ? `Pick ${home.abbreviation}` : `Pick ${away.abbreviation}`}
                     </div>
                   </div>
                 </>
@@ -288,7 +288,7 @@ export default function NHLGameDetailClient() {
                 const isHighConf = mlEdge >= 15;
                 return (
                   <div className={`mt-2 p-2 rounded text-center ${isHighConf ? 'bg-green-100 border border-green-300' : 'bg-gray-100 border border-gray-200'}`}>
-                    <div className="font-mono text-lg text-gray-900">{formatNum(mlEdge, 0)}% edge</div>
+                    <div className="font-mono text-lg text-gray-900">{formatNum(50 + mlEdge, 0)}% to win</div>
                     <div className="text-xs font-medium text-gray-700">
                       Pick {homeWinProb > 0.5 ? home.abbreviation : away.abbreviation}
                     </div>
@@ -320,7 +320,7 @@ export default function NHLGameDetailClient() {
                   <div className={`mt-2 p-2 rounded text-center ${Math.abs(totalEdge) >= 0.5 ? 'bg-green-100 border border-green-300' : 'bg-gray-100 border border-gray-200'}`}>
                     <div className="font-mono text-lg text-gray-900">{formatSpread(totalEdge)}</div>
                     <div className="text-xs font-medium text-gray-700">
-                      {totalEdge > 0 ? `Pick OVER ${vegasTotal}` : `Pick UNDER ${vegasTotal}`}
+                      {totalEdge === 0 ? 'No pick' : totalEdge > 0 ? `Lean OVER ${vegasTotal}` : `Lean UNDER ${vegasTotal}`}
                     </div>
                   </div>
                 </>

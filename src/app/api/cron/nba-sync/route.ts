@@ -10,7 +10,9 @@ import {
   saveDocsBatch,
 } from '@/services/firestore-admin-store';
 import { SportKey } from '@/services/firestore-types';
-import { MODEL_VERSION } from '@/lib/model-version';
+import { LEGACY_MODEL_VERSION } from '@/lib/model-version';
+import { publishV2 } from '@/lib/forecast-v2-blob';
+import { fetchEspnJson } from '@/services/espn';
 import { forecastProducer } from '@/lib/forecast-provenance';
 import { newClvAccumulator, addClv, finalizeClv, type ClvSummary } from '@/lib/clv';
 import { getRestDaysForGame, calculateRestAdjustment, restFavorsPick } from '@/services/nba-rest-days';
@@ -196,6 +198,9 @@ interface HistoricalOdds {
   lastUpdatedAt?: string;
   vegasSpread: number;
   vegasTotal: number;
+  mlHome?: number;            // latest pregame moneyline (forecast v2)
+  mlAway?: number;
+  forecast?: unknown;         // forecast saved before the start, graded later
   capturedAt: string;
   lockedAt?: string;
 }
@@ -218,6 +223,7 @@ interface BlobState {
       overUnder: { wins: number; losses: number; pushes: number; winPct: number };
     };
     clvSummary?: ClvSummary;
+    record?: unknown;
     results: unknown[];
   };
 }
@@ -225,12 +231,10 @@ interface BlobState {
 // ESPN NBA API functions
 async function fetchNBATeams(): Promise<any[]> {
   try {
-    const response = await fetch('https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams');
-    const data = await response.json();
+    const data = await fetchEspnJson('https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams');
 
     // Also fetch standings for PPG stats
-    const standingsRes = await fetch('https://site.api.espn.com/apis/v2/sports/basketball/nba/standings');
-    const standingsData = await standingsRes.json();
+    const standingsData = await fetchEspnJson('https://site.api.espn.com/apis/v2/sports/basketball/nba/standings');
 
     // Build map of team stats from standings
     const teamStats = new Map<string, { ppg: number; ppgAllowed: number }>();
@@ -279,8 +283,7 @@ async function fetchNBATeams(): Promise<any[]> {
 
 async function fetchNBASchedule(seasonYear?: number): Promise<any[]> {
   try {
-    const response = await fetch('https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard');
-    const data = await response.json();
+    const data = await fetchEspnJson('https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard');
 
     const games: any[] = [];
     for (const event of data.events || []) {
@@ -318,7 +321,7 @@ async function fetchNBASchedule(seasonYear?: number): Promise<any[]> {
     return games;
   } catch (error) {
     console.error('Failed to fetch NBA schedule:', error);
-    return [];
+    throw error;
   }
 }
 
@@ -334,8 +337,7 @@ async function fetchNBAScheduleRange(
     const dateStr = currentDate.toISOString().split('T')[0].replace(/-/g, '');
     try {
       const url = `https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates=${dateStr}`;
-      const response = await fetch(url);
-      const data = await response.json();
+      const data = await fetchEspnJson(url);
 
       for (const event of data.events || []) {
 
@@ -396,8 +398,7 @@ async function fetchAllCompletedNBAGames(
 
     try {
       const url = `https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates=${dateStr}`;
-      const response = await fetch(url);
-      const data = await response.json();
+      const data = await fetchEspnJson(url);
 
       for (const event of data.events || []) {
 
@@ -561,7 +562,8 @@ export async function GET(request: Request) {
     const rawState = await getSportState(sport);
 
     // Fetch current schedule early to detect season changes
-    const fullSchedule = await fetchNBASchedule();
+    const todaySchedule = await fetchNBASchedule().catch(() => null);
+    const fullSchedule = todaySchedule ?? [];
     const scheduleSeasons = fullSchedule.map(g => g.season).filter(Boolean) as number[];
     const inferredSeason = scheduleSeasons.length > 0
       ? Math.max(...scheduleSeasons)
@@ -577,6 +579,8 @@ export async function GET(request: Request) {
     const currentSchedule = rangeSchedule.length > 0
       ? rangeSchedule
       : fullSchedule.filter(game => game.season === targetSeason);
+    // ESPN's edge sometimes blocks us. Keep the last good board instead of publishing an empty one.
+    if (todaySchedule === null && currentSchedule.length === 0) throw new Error('ESPN schedule unavailable; keeping the last published predictions');
     const currentSeason = targetSeason;
 
     const seasonChanged = rawState?.season && rawState.season !== currentSeason;
@@ -842,7 +846,7 @@ export async function GET(request: Request) {
         vegasSpread,
         vegasTotal,
         atsResult,
-        modelVersion: MODEL_VERSION,
+        modelVersion: LEGACY_MODEL_VERSION,
         ouVegasResult,
         isDivisional,
         isLateSeasonGame: isLateSeason,
@@ -1031,7 +1035,7 @@ export async function GET(request: Request) {
       } else if (oddsAreLocked) {
         vegasSpread = existingOdds.vegasSpread;
         vegasTotal = existingOdds.vegasTotal;
-      } else if (game.status !== 'final') {
+      } else if (game.status !== 'final' && hoursUntilGame > 0) {
         // Fetch latest odds from ESPN's FREE API (only for non-final games)
         const espnOdds = await fetchESPNOdds(game.id);
         if (espnOdds) {
@@ -1048,6 +1052,7 @@ export async function GET(request: Request) {
             }
             existing.vegasSpread = vegasSpread;
             existing.vegasTotal = vegasTotal;
+            if (espnOdds.homeML !== undefined && espnOdds.awayML !== undefined) { existing.mlHome = espnOdds.homeML; existing.mlAway = espnOdds.awayML; }
             existing.lastSeenSpread = vegasSpread;
             existing.lastSeenTotal = vegasTotal;
             existing.lastUpdatedAt = nowIso;
@@ -1061,6 +1066,8 @@ export async function GET(request: Request) {
               lastSeenTotal: vegasTotal,
               lastUpdatedAt: nowIso,
               capturedAt: nowIso,
+              mlHome: espnOdds.homeML,
+              mlAway: espnOdds.awayML,
             };
           }
           existingOdds = historicalOdds[game.id];
@@ -1363,6 +1370,13 @@ export async function GET(request: Request) {
       },
     };
 
+    // Forecast v2: replaces what is published; Firestore keeps the old formula's rows for comparison.
+    const legacySummary = blobData.backtest.summary;
+    const v2 = publishV2('nba', { games: gamesWithPredictions, results: allBacktestResults as any[], odds: historicalOdds });
+    blobData.games = v2.games;
+    blobData.backtest = { summary: v2.summary, highConvictionSummary: v2.highConvictionSummary, record: v2.record, results: v2.results };
+    log(`Forecast v2 record: ${JSON.stringify(v2.record)}`);
+
     // 10. Persist to Firestore (source of truth)
     const syncTimestamp = new Date().toISOString();
 
@@ -1385,7 +1399,7 @@ export async function GET(request: Request) {
       },
     }));
 
-    const predictionDocs = gamesWithPredictions.map((entry: any) => ({
+    const predictionDocs = v2.games.map((entry: any) => ({
       id: entry.game.id,
       data: {
         ...entry.prediction,
@@ -1439,7 +1453,7 @@ export async function GET(request: Request) {
       lastBlobSizeKb: blobSizeKb,
       season: currentSeason,
       processedGameIds: Array.from(processedGameIds),
-      backtestSummary: blobData.backtest.summary,
+      backtestSummary: legacySummary,
     });
 
     // Write heartbeat for cron monitoring

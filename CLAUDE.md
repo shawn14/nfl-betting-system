@@ -8,6 +8,17 @@ Multi-sport betting prediction system (NFL, NBA, NHL, CBB, WNBA) built with Next
 
 **Live Site:** https://www.predictionmatrix.com
 
+## Forecast v2 is live — 2026-12-24 (read this first)
+
+Shawn lifted the 2026-09-11 freeze for one change: the published forecast is now market-anchored (`src/lib/forecast-v2.ts`, applied by `publishV2()` in `src/lib/forecast-v2-blob.ts` at the end of every sync). Evidence, limits and commands: [docs/forecast-v2/README.md](docs/forecast-v2/README.md). Run `npm run test:forecast` before touching it.
+
+- `MODEL_VERSION` = v2, what is published. `LEGACY_MODEL_VERSION` = the old Elo + PPG formula: it still runs and is stamped on its own Firestore `results` rows, but is not published. Sections below about conviction tiers, thresholds and "60%+ situations" describe the old formula.
+- No spread picks. No total picks except NHL leans, which are never best bets. `isMlBestBet` means 65%+ to win, not a good price.
+- `homeWinProbability` is a 0-1 fraction in every sport. College used to publish 0-100.
+- The record to trust is `backtest.record.live`: forecasts saved on `oddsLocks.<gameId>.forecast` before the start. Never write that field after the start, and never fetch a line after the start.
+- Parameters were fit through 2026-09-25 and confirmed once. Do not re-tune on graded rows; a new version needs a new `FORECAST_VERSION` and a fresh holdout.
+- The freeze still covers everything else: EV rule, line-shop thresholds, measurement research files.
+
 ## Evaluation correction — 2026-10-15 audit
 
 **The `modelVersion` stamp does NOT establish a prospective prediction record.** The NFL/NHL/WNBA grading jobs refresh current scoring averages and recalculate predictions for already-final games. NFL actual-outcome leakage was independently reproduced: all 15 Week 5 scores/totals match postgame averages; on 63 eligible frozen games, recorded totals 42–21 become 21–42 using earlier-game-only averages with the same base formula, Elo and lines. That diagnostic is NOT recovered published pregame performance. Claims below calling stamped rows “live-predicted” or the freeze a forward test are **superseded for evidentiary purposes**. Preserve the model/threshold lock; do not retune to this audit.

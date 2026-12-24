@@ -3,14 +3,18 @@ import { SportKey, SportState } from '@/services/firestore-types';
 
 const MAX_BATCH_SIZE = 400;
 
+/** Drop undefined at every depth: one missing injury returnDate used to fail the whole NFL sync. */
 export function sanitizeForFirestore<T extends Record<string, unknown>>(obj: T): T {
-  const result: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(obj)) {
-    if (value !== undefined) {
-      result[key] = value;
+  const clean = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(v => (v === undefined ? null : clean(v)));
+    if (value && typeof value === 'object') {
+      const proto = Object.getPrototypeOf(value);
+      if (proto !== Object.prototype && proto !== null) return value; // Date, Timestamp, FieldValue
+      return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined).map(([k, v]) => [k, clean(v)]));
     }
-  }
-  return result as T;
+    return value;
+  };
+  return clean(obj) as T;
 }
 
 export async function getSportState(sport: SportKey): Promise<SportState | null> {

@@ -10,10 +10,11 @@ import {
   saveDocsBatch,
 } from '@/services/firestore-admin-store';
 import { SportKey } from '@/services/firestore-types';
-import { MODEL_VERSION } from '@/lib/model-version';
+import { LEGACY_MODEL_VERSION } from '@/lib/model-version';
+import { publishV2 } from '@/lib/forecast-v2-blob';
 import { forecastProducer } from '@/lib/forecast-provenance';
 import { fetchCollegeBasketballOdds, matchGameOdds, type EventOddsMap } from '@/services/odds';
-import { fetchCollegeBasketballTeams, fetchESPNCollegeBasketballOdds } from '@/services/espn';
+import { fetchCollegeBasketballTeams, fetchESPNCollegeBasketballOdds, fetchEspnJson } from '@/services/espn';
 import { CBB_LEAGUE_AVG_PPG, INITIAL_ELO_BY_TIER, getConferenceTier } from '@/types/cbb';
 import { newClvAccumulator, addClv, finalizeClv } from '@/lib/clv';
 
@@ -53,6 +54,9 @@ interface HistoricalOdds {
   lastUpdatedAt?: string;
   capturedAt?: string;
   lockedAt?: string;
+  mlHome?: number;            // latest pregame moneyline (forecast v2)
+  mlAway?: number;
+  forecast?: unknown;         // forecast saved before the start, graded later
 }
 
 interface TeamData {
@@ -67,8 +71,7 @@ interface TeamData {
 
 async function fetchCollegeBasketballSchedule(seasonYear?: number): Promise<any[]> {
   try {
-    const response = await fetch('https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/scoreboard');
-    const data = await response.json();
+    const data = await fetchEspnJson('https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/scoreboard');
 
     const games: any[] = [];
     for (const event of data.events || []) {
@@ -101,7 +104,7 @@ async function fetchCollegeBasketballSchedule(seasonYear?: number): Promise<any[
     return games;
   } catch (error) {
     console.error('Failed to fetch CBB schedule:', error);
-    return [];
+    throw error;
   }
 }
 
@@ -116,8 +119,7 @@ async function fetchCollegeBasketballScheduleRange(startDate: Date, days: number
 
     try {
       const url = `https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/scoreboard?dates=${dateStr}`;
-      const response = await fetch(url);
-      const data = await response.json();
+      const data = await fetchEspnJson(url);
 
       for (const event of data.events || []) {
 
@@ -306,7 +308,8 @@ export async function GET(request: Request) {
     const sport: SportKey = 'cbb';
     const rawState = await getSportState(sport);
 
-    const fullSchedule = await fetchCollegeBasketballSchedule();
+    const todaySchedule = await fetchCollegeBasketballSchedule().catch(() => null);
+    const fullSchedule = todaySchedule ?? [];
     const scheduleSeasons = fullSchedule.map(g => g.season).filter(Boolean) as number[];
     const inferredSeason = scheduleSeasons.length > 0
       ? Math.max(...scheduleSeasons)
@@ -322,6 +325,8 @@ export async function GET(request: Request) {
     const currentSchedule = rangeSchedule.length > 0
       ? rangeSchedule
       : fullSchedule.filter(game => game.season === targetSeason);
+    // ESPN's edge sometimes blocks us. Keep the last good board instead of publishing an empty one.
+    if (todaySchedule === null && currentSchedule.length === 0) throw new Error('ESPN schedule unavailable; keeping the last published predictions');
     const currentSeason = targetSeason;
 
     const seasonChanged = rawState?.season && rawState.season !== currentSeason;
@@ -570,7 +575,7 @@ export async function GET(request: Request) {
         vegasSpread,
         vegasTotal,
         atsResult,
-        modelVersion: MODEL_VERSION,
+        modelVersion: LEGACY_MODEL_VERSION,
         ouVegasResult,
         isLargeSpread,
         isSmallSpread,
@@ -710,7 +715,8 @@ export async function GET(request: Request) {
       } else if (oddsAreLocked) {
         vegasSpread = existingOdds.vegasSpread;
         vegasTotal = existingOdds.vegasTotal;
-      } else {
+      } else if (hoursUntilGame > 0 || game.status === 'final') {
+        // Never while in progress: ESPN then returns the live line, not a pregame one.
         // Try to fetch ESPN odds for ALL games (upcoming and completed)
         // ESPN may still have odds cached for recently completed games
         const espnOdds = await fetchESPNCollegeBasketballOdds(game.id);
@@ -727,6 +733,7 @@ export async function GET(request: Request) {
             }
             existing.vegasSpread = vegasSpread;
             existing.vegasTotal = vegasTotal;
+            if (espnOdds.homeML !== undefined && espnOdds.awayML !== undefined) { existing.mlHome = espnOdds.homeML; existing.mlAway = espnOdds.awayML; }
             existing.lastSeenSpread = vegasSpread;
             existing.lastSeenTotal = vegasTotal;
             existing.lastUpdatedAt = nowIso;
@@ -740,6 +747,8 @@ export async function GET(request: Request) {
               lastSeenTotal: vegasTotal,
               lastUpdatedAt: nowIso,
               capturedAt: nowIso,
+              mlHome: espnOdds.homeML,
+              mlAway: espnOdds.awayML,
             };
           }
           existingOdds = historicalOdds[game.id];
@@ -825,6 +834,8 @@ export async function GET(request: Request) {
           away: awayTeam.name,
           homeAbbr: homeTeam.abbreviation,
           awayAbbr: awayTeam.abbreviation,
+          homeTeam: { id: homeTeam.id, name: homeTeam.name, abbreviation: homeTeam.abbreviation },
+          awayTeam: { id: awayTeam.id, name: awayTeam.name, abbreviation: awayTeam.abbreviation },
           homeScore: game.homeScore,
           awayScore: game.awayScore,
           homeConference: homeTeam.conference,
@@ -1000,7 +1011,14 @@ export async function GET(request: Request) {
       },
     };
 
-    const blob = await put('cbb-prediction-data.json', JSON.stringify(blobData), {
+    // Forecast v2: replaces what is published; Firestore keeps the old formula's rows for comparison.
+    const legacySummary = blobData.backtest.summary;
+    const v2 = publishV2('cbb', { games: gamesWithPredictions, results: allBacktestResults as any[], odds: historicalOdds });
+    const published = { ...blobData, games: v2.games,
+      backtest: { summary: v2.summary, highConvictionSummary: v2.highConvictionSummary, record: v2.record, results: v2.results } };
+    log(`Forecast v2 record: ${JSON.stringify(v2.record)}`);
+
+    const blob = await put('cbb-prediction-data.json', JSON.stringify(published), {
       access: 'public',
       contentType: 'application/json',
       addRandomSuffix: false,
@@ -1011,7 +1029,7 @@ export async function GET(request: Request) {
 
     // Save to Firestore
     const syncTimestamp = new Date().toISOString();
-    const blobSizeKb = Math.round(JSON.stringify(blobData).length / 1024);
+    const blobSizeKb = Math.round(JSON.stringify(published).length / 1024);
 
     const teamDocs = teams.map(team => ({
       id: team.id,
@@ -1032,7 +1050,7 @@ export async function GET(request: Request) {
       },
     }));
 
-    const predictionDocs = gamesWithPredictions.map((entry: any) => ({
+    const predictionDocs = v2.games.map((entry: any) => ({
       id: entry.game.id,
       data: {
         ...entry.prediction,
@@ -1068,7 +1086,7 @@ export async function GET(request: Request) {
       lastBlobSizeKb: blobSizeKb,
       season: currentSeason,
       processedGameIds: Array.from(processedGameIds),
-      backtestSummary: blobData.backtest.summary,
+      backtestSummary: legacySummary,
     });
 
     await saveDocsBatch(sport, 'teams', teamDocs);

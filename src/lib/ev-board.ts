@@ -19,7 +19,7 @@ const SPORTS: { sport: string; blob: string; label: string }[] = [
 const HORIZON_MS = 8 * 24 * 3600 * 1000;
 
 interface BlobGame {
-  game: { id: string; gameTime: string; status?: string; homeTeam: { abbreviation: string }; awayTeam: { abbreviation: string } };
+  game: { id: string; gameTime: string; status?: string; homeTeam?: { abbreviation: string }; awayTeam?: { abbreviation: string }; homeAbbr?: string; awayAbbr?: string };
   prediction: PredictionLike & { predictedHomeScore?: number; predictedAwayScore?: number };
 }
 
@@ -55,7 +55,7 @@ export async function buildEvBoard(): Promise<{ rows: BoardRow[]; builtAt: strin
     });
     return Promise.all(upcoming.map(async ({ game, prediction }): Promise<BoardRow> => {
       const px = await pricesFor(sport, game.id);
-      const home = game.homeTeam.abbreviation, away = game.awayTeam.abbreviation;
+      const home = game.homeTeam?.abbreviation ?? game.homeAbbr ?? 'HOME', away = game.awayTeam?.abbreviation ?? game.awayAbbr ?? 'AWAY';
       return {
         sport, label, id: game.id, home, away, gameTime: game.gameTime,
         provider: px?.provider ?? null,

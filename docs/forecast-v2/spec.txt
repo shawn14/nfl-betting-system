@@ -1,0 +1,5 @@
+FROZEN before opening any 2026-10+ outcome (fit on archive ending 2026-09-25 only)
+win prob : close de-vig power ML if available; else Phi(-spread/z) with z fit on archive; NHL without ML = archive win rate of the puck-line favourite
+spread   : market line. total: market total, NHL = line + 0.6*(ratings - line)
+no line  : ratings model, k/carry from dev.py
+primary metric: winner log loss, new minus current model, paired, all sports pooled; secondary winner %, margin/total MAE

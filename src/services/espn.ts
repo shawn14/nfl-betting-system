@@ -504,7 +504,7 @@ export async function fetchCollegeBasketballTeams(): Promise<any[]> {
   }
 }
 
-export async function fetchESPNCollegeBasketballOdds(eventId: string): Promise<{ homeSpread?: number; total?: number } | null> {
+export async function fetchESPNCollegeBasketballOdds(eventId: string): Promise<{ homeSpread?: number; total?: number; homeML?: number; awayML?: number } | null> {
   try {
     const url = `https://sports.core.api.espn.com/v2/sports/basketball/leagues/mens-college-basketball/events/${eventId}/competitions/${eventId}/odds`;
     const data = await fetchEspnJson(url, 1);
@@ -514,6 +514,8 @@ export async function fetchESPNCollegeBasketballOdds(eventId: string): Promise<{
     return {
       homeSpread: oddsItem.spread,
       total: oddsItem.overUnder,
+      homeML: oddsItem.homeTeamOdds?.moneyLine,
+      awayML: oddsItem.awayTeamOdds?.moneyLine,
     };
   } catch (error) {
     return null;

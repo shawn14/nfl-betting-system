@@ -10,7 +10,8 @@ import {
   saveDocsBatch,
 } from '@/services/firestore-admin-store';
 import { SportKey } from '@/services/firestore-types';
-import { MODEL_VERSION } from '@/lib/model-version';
+import { LEGACY_MODEL_VERSION } from '@/lib/model-version';
+import { publishV2 } from '@/lib/forecast-v2-blob';
 import { forecastProducer } from '@/lib/forecast-provenance';
 import { fetchNHLTeams, fetchNHLSchedule, fetchNHLScheduleRange, fetchAllCompletedNHLGames } from '@/services/espn';
 import { fetchNHLOdds, matchGameOdds, type EventOddsMap } from '@/services/odds';
@@ -68,6 +69,9 @@ interface HistoricalOdds {
   lastUpdatedAt?: string;
   vegasSpread: number;
   vegasTotal: number;
+  mlHome?: number;            // latest pregame moneyline (forecast v2)
+  mlAway?: number;
+  forecast?: unknown;         // forecast saved before the start, graded later
   capturedAt: string;
   lockedAt?: string;
 }
@@ -90,6 +94,7 @@ interface BlobState {
       overUnder: { wins: number; losses: number; pushes: number; winPct: number };
     };
     results: unknown[];
+    record?: unknown;
   };
 }
 
@@ -465,7 +470,7 @@ export async function GET(request: Request) {
         actualTotal,
         homeWinProb: Math.round(homeWinProb * 1000) / 10,
         atsResult,
-        modelVersion: MODEL_VERSION,
+        modelVersion: LEGACY_MODEL_VERSION,
         mlResult: vegasSpread !== undefined ? mlResult : undefined,
         ouResult: ouVegasResult,
         isHighConviction,
@@ -561,6 +566,7 @@ export async function GET(request: Request) {
         storedOdds.lockedAt = now.toISOString();
         continue;
       }
+      if (gameTime <= now) continue; // started: ESPN now returns a live line, not a pregame one
 
       // Fetch fresh odds
       const espnOdds = await fetchESPNOdds(game.id);
@@ -572,8 +578,11 @@ export async function GET(request: Request) {
             vegasSpread: espnOdds.homeSpread,
             vegasTotal: espnOdds.total,
             capturedAt: now.toISOString(),
+            mlHome: espnOdds.homeML,
+            mlAway: espnOdds.awayML,
           };
         } else {
+          if (espnOdds.homeML !== undefined && espnOdds.awayML !== undefined) { storedOdds.mlHome = espnOdds.homeML; storedOdds.mlAway = espnOdds.awayML; }
           storedOdds.lastSeenSpread = espnOdds.homeSpread;
           storedOdds.lastSeenTotal = espnOdds.total;
           storedOdds.vegasSpread = espnOdds.homeSpread;
@@ -772,24 +781,6 @@ export async function GET(request: Request) {
 
     log(`Backtest: ATS ${backtestSummary.spread.winPct}% (${spreadWins}-${spreadLosses}-${spreadPushes})`);
 
-    // Save to Firestore
-    log('Saving to Firestore...');
-    const teamDocs = Array.from(teamsMap.values()).map(t => ({ id: t.id, data: t as unknown as Record<string, unknown> }));
-    await saveDocsBatch(sport, 'teams', teamDocs);
-
-    const oddsDocs = Object.entries(historicalOdds).map(([id, data]) => ({ id, data: data as unknown as Record<string, unknown> }));
-    await saveDocsBatch(sport, 'oddsLocks', oddsDocs);
-
-    await setSportState(sport, {
-      season: currentSeason,
-      processedGameIds: Array.from(processedGameIds),
-      backtestSummary,
-      lastSyncAt: now.toISOString(),
-    });
-
-    // Build blob state
-    const sortedTeams = Array.from(teamsMap.values()).sort((a, b) => b.eloRating - a.eloRating);
-
     // Helper to convert Firestore timestamps to ISO strings (matching NBA sync)
     const coerceGameTime = (value: any) => {
       if (!value) return value;
@@ -808,6 +799,28 @@ export async function GET(request: Request) {
       gameTime: coerceGameTime(r.gameTime),
     }));
     const allResults = [...existingResults, ...newBacktestResults];
+
+    // Forecast v2: replaces what is published; Firestore keeps the old formula's rows for comparison.
+    const v2 = publishV2('nhl', { games: predictions as any[], results: allResults, odds: historicalOdds });
+    log(`Forecast v2 record: ${JSON.stringify(v2.record)}`);
+
+    // Save to Firestore
+    log('Saving to Firestore...');
+    const teamDocs = Array.from(teamsMap.values()).map(t => ({ id: t.id, data: t as unknown as Record<string, unknown> }));
+    await saveDocsBatch(sport, 'teams', teamDocs);
+
+    const oddsDocs = Object.entries(historicalOdds).map(([id, data]) => ({ id, data: data as unknown as Record<string, unknown> }));
+    await saveDocsBatch(sport, 'oddsLocks', oddsDocs);
+
+    await setSportState(sport, {
+      season: currentSeason,
+      processedGameIds: Array.from(processedGameIds),
+      backtestSummary,
+      lastSyncAt: now.toISOString(),
+    });
+
+    // Build blob state
+    const sortedTeams = Array.from(teamsMap.values()).sort((a, b) => b.eloRating - a.eloRating);
 
     // Get recent completed games for display (match NBA format exactly)
     const recentGames = [...allResults]
@@ -832,18 +845,9 @@ export async function GET(request: Request) {
     const blobState: BlobState = {
       generated: now.toISOString(),
       teams: sortedTeams,
-      games: predictions,
+      games: v2.games,
       recentGames,
-      backtest: {
-        summary: backtestSummary,
-        highConvictionSummary,
-        results: allResults.filter((r: any) => {
-          // Only include current season games (season starts in October of previous year)
-          const gameDate = new Date(r.gameTime);
-          const seasonStart = new Date(currentSeason - 1, 9, 1); // October 1 of previous year
-          return gameDate >= seasonStart;
-        }),
-      },
+      backtest: { summary: v2.summary, highConvictionSummary: v2.highConvictionSummary, record: v2.record, results: v2.results },
     };
 
     // Upload to Vercel Blob

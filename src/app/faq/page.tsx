@@ -36,7 +36,7 @@ const faqs = [
     questions: [
       {
         q: 'How is Prediction Matrix different from other sports betting sites?',
-        a: 'Unlike sites that rely on expert opinions, we use a purely mathematical Elo-based model that updates automatically after every game. Our predictions are 100% transparent - we show our model spread vs Vegas spread and are collecting immutable pregame records so accuracy can be evaluated without postgame reconstruction.',
+        a: 'We start from the betting market, because in our tests nothing predicted winners better, and we only move away from it where our own ratings have earned it. Every forecast is saved before the game starts and graded afterwards, wins and losses alike.',
       },
       {
         q: 'What sports do you cover?',
@@ -87,11 +87,11 @@ const faqs = [
     questions: [
       {
         q: 'How are betting predictions calculated?',
-        a: 'Our predictions use Elo ratings to calculate expected point spreads, incorporating home field advantage, weather conditions (NFL), and other factors. We compare our model spread to Vegas lines to identify betting value.',
+        a: 'The win probability comes from the moneyline with the bookmaker margin removed, or from the point spread when there is no moneyline. Spread and total forecasts start at the market line; only NHL totals are adjusted by our own ratings. Games without a line use our ratings alone.',
       },
       {
         q: 'How accurate are your picks?',
-        a: 'No prediction edge has been established. Historical results were recalculated after games and cannot prove pregame accuracy. The results pages now separate immutable pregame forecasts from price shopping.',
+        a: 'On 1,564 games from September 25 to December 24, 2026, the current method picked 68% of winners against 64% for our previous model, using only pregame information. That is better forecasting, not a betting edge: favorites win often and are priced that way. The results pages show the running record.',
       },
       {
         q: 'Does overtime affect NHL puckline bets?',

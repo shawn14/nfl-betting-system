@@ -170,7 +170,7 @@ function GameCard({ gp }: { gp: GameWithPrediction }) {
             )}
           </div>
           <div className="text-center">
-            <div className="text-[10px] text-gray-500 uppercase">Edge</div>
+            <div className="text-[10px] text-gray-500 uppercase">vs line</div>
             <div className="font-mono text-sm font-bold text-gray-900">
               {spreadEdge ? `${spreadEdge}pts` : '—'}
             </div>
@@ -281,7 +281,7 @@ export default async function NFLPredictionsPage() {
       {bestBets.length > 0 && (
         <div>
           <h2 className="text-sm font-bold text-green-700 uppercase tracking-wider mb-3">
-            High Conviction Picks ({bestBets.length})
+            Strong Favorites ({bestBets.length})
           </h2>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {bestBets.map((gp) => (

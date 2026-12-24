@@ -59,25 +59,25 @@ export default function LandingPage() {
                 <div className="text-gray-900 font-semibold">
                   Model projects the game
                 </div>
-                Elo ratings, pace, scoring efficiency, and matchup context.
+                Our own attack and defense ratings, rebuilt after every final score.
               </div>
             </div>
             <div className="flex items-start gap-3">
               <span className="text-red-600 font-bold">02</span>
               <div>
                 <div className="text-gray-900 font-semibold">
-                  Market context applied
+                  Anchored to the market
                 </div>
-                Bookmaker lines, movement, and price comparisons.
+                The betting line is the best forecast we have tested, so ours starts there.
               </div>
             </div>
             <div className="flex items-start gap-3">
               <span className="text-red-600 font-bold">03</span>
               <div>
                 <div className="text-gray-900 font-semibold">
-                  High Conviction flagged
+                  Strong favorites flagged
                 </div>
-                Experimental highlights; their edge remains unproven.
+                Teams at 65% or better to win. That is not a claim the price is good.
               </div>
             </div>
           </div>

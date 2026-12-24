@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import WinnerRecord from '@/components/WinnerRecord';
 import { readMeasurement } from '@/lib/measurement/read';
 import type { Sport } from '@/lib/measurement/core';
 const pct=(v:number|null)=>v===null?'—':`${(v*100).toFixed(2)}%`;
@@ -12,6 +13,7 @@ export default async function MeasurementResults({sport}:{sport?:Sport}) {
       <p className="text-sm text-gray-600">No demonstrated edge yet. Model predictions and price shopping are separate experiments.</p>
       <nav className="flex gap-4 overflow-x-auto text-sm"><Link className="text-blue-700 shrink-0" href="/ev">View current prices</Link><a className="text-blue-700 shrink-0" href="/api/measurement">Download saved evidence</a></nav>
     </header>
+    <WinnerRecord sport={sport} />
     <section className="space-y-3">
       <h2 className="text-lg font-semibold">Model predictions · one saved forecast per game</h2>
       <p className="text-sm text-gray-600">The first eligible published forecast in the final 72 hours is saved with its exact bookmaker line and prices, at least two minutes before scheduled start. Results use that record only. Missing prices are excluded, never filled with assumed odds.</p>
@@ -41,6 +43,6 @@ export default async function MeasurementResults({sport}:{sport?:Sport}) {
       {report?<div className="overflow-x-auto"><table className="w-full text-sm whitespace-nowrap"><thead><tr className="border-b text-left">{['Market','Flags / started','Valid closes / games','CLV','Approx. 95% interval','Excluded closes'].map(x=><th className="px-2 py-2" key={x}>{x}</th>)}</tr></thead><tbody>{(['games','props'] as const).map(k=>{const r=report[k];return <tr className="border-b" key={k}><td className="px-2 py-2">{k==='games'?'Game lines':'Player props'}</td><td className="px-2">{r.flagged} / {r.started}</td><td className="px-2">{r.n} / {r.games}</td><td className="px-2">{pct(r.mean)}</td><td className="px-2">{interval(r)}</td><td className="px-2">{r.excluded.length}</td></tr>})}</tbody></table></div>:<p>No verified closing-price sample yet.</p>}
       <p className="text-xs text-gray-500">CLV is a probability-point difference, not profit. Game lines and props are reported separately. Repeated books on one game do not create independent evidence. Small samples and multiple comparisons do not establish an edge.</p>
     </section>
-    <p className="text-sm text-gray-600 border-t pt-4">Each published model version and source commit is measured separately. Unknown producer records are descriptive only and cannot justify a model promotion. Historical results were recalculated after games, so they cannot prove pregame performance. They are excluded from this record. Model parameters and shopping thresholds remain frozen.</p>
+    <p className="text-sm text-gray-600 border-t pt-4">Each published model version and source commit is measured separately. Unknown producer records are descriptive only and cannot justify a model promotion. The previous model's published history was recalculated after games and has been withdrawn.</p>
   </div>;
 }

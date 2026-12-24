@@ -323,7 +323,7 @@ export default function NHLTeamClient() {
       {/* Recent Results */}
       {recentGames.length > 0 && (
         <div className="bg-white rounded-xl border border-gray-200 p-6 shadow-sm">
-          <h2 className="text-lg font-bold text-gray-900 mb-4">Historical calculations · not pregame results</h2><p className="text-sm text-gray-600">These forecasts were rebuilt after games and cannot establish an edge.</p>
+          <h2 className="text-lg font-bold text-gray-900 mb-4">Recent results</h2><p className="text-sm text-gray-600">Graded on each game&apos;s pregame line. Picking winners is not the same as beating the price.</p>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="text-gray-500 border-b border-gray-200">

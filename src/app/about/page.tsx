@@ -246,153 +246,44 @@ export default async function AboutPage() {
             <div className="flex gap-3">
               <span className="text-red-600 font-bold shrink-0">Step 1</span>
               <div>
-                <strong>Elo Ratings</strong> - Each team has a power rating
-                (starting at 1500) that updates after every game. Wins against
-                strong teams boost your rating more; losses to weak teams hurt
-                more. This captures &quot;who&apos;s actually good&quot; better
-                than win-loss records.
+                <strong>Start from the market</strong> - The moneyline, with the bookmaker margin removed, sets the win probability. If there is no moneyline, the point spread does. Across more than 17,000 past games it picked winners better than any model we built.
               </div>
             </div>
             <div className="flex gap-3">
               <span className="text-red-600 font-bold shrink-0">Step 2</span>
               <div>
-                <strong>Regression to Mean</strong> - Raw scoring stats are
-                regressed 30% toward league average. This prevents overreacting
-                to small samples - a team that scored big early probably
-                won&apos;t maintain that pace all season.
+                <strong>Rate every team</strong> - Attack and defense ratings update after each final score, using only games finished before the one being forecast.
               </div>
             </div>
             <div className="flex gap-3">
               <span className="text-red-600 font-bold shrink-0">Step 3</span>
               <div>
-                <strong>Matchup Calculation</strong> - Each team&apos;s
-                predicted score combines their offensive output and
-                opponent&apos;s defensive performance. This creates
-                matchup-specific predictions rather than generic power ratings.
+                <strong>Move off the line only when it is earned</strong> - Tested on past games, our ratings improved the market number in one place: NHL totals. Everywhere else we publish the market number and make no spread or total pick.
               </div>
             </div>
             <div className="flex gap-3">
               <span className="text-red-600 font-bold shrink-0">Step 4</span>
               <div>
-                <strong>Elo Adjustment</strong> - The Elo difference between
-                teams adjusts the predicted scores, calibrated per sport (NFL:
-                100 Elo = 11 pts, NBA: 100 Elo = 4.25 pts, NHL: 100 Elo = 2
-                goals).
+                <strong>No line yet? Use our ratings</strong> - Games without a posted line are forecast from the ratings alone and switch to the market when it opens.
               </div>
             </div>
             <div className="flex gap-3">
               <span className="text-red-600 font-bold shrink-0">Step 5</span>
               <div>
-                <strong>Home Advantage</strong> - Home teams get a calibrated
-                bonus (NFL: 3.25 pts, NBA: 3.5 pts, NHL: 0.3 goals).
-              </div>
-            </div>
-            <div className="flex gap-3">
-              <span className="text-red-600 font-bold shrink-0">Step 6</span>
-              <div>
-                <strong>Spread Regression</strong> - Predicted spreads are shrunk
-                45% toward zero to reduce overconfidence. A raw 14-point spread
-                becomes ~7.7 points.
+                <strong>Save it, then grade it</strong> - The forecast is saved before the start and graded after the final. Our previous Elo model runs quietly alongside on the same games, so you can see which is better.
               </div>
             </div>
           </div>
         </div>
 
-        {/* Sport-Specific Models */}
-        <div className="bg-gray-50 rounded-xl p-6 border border-gray-200">
-          <h2 className="text-lg font-semibold text-gray-900 mb-4">
-            Sport-Specific Models
-          </h2>
-          <div className="grid md:grid-cols-4 gap-4 text-sm">
-            <div className="bg-white rounded-lg p-4 border border-gray-200">
-              <div className="font-bold text-red-600 mb-2">NFL</div>
-              <ul className="space-y-1 text-gray-600 text-xs">
-                <li>• Weather impact on totals</li>
-                <li>• QB injury adjustments (-3 pts)</li>
-                <li>• Divisional game tracking</li>
-                <li>• Late season detection</li>
-                <li>• Elo mismatch analysis</li>
-              </ul>
-            </div>
-            <div className="bg-white rounded-lg p-4 border border-gray-200">
-              <div className="font-bold text-orange-600 mb-2">NBA</div>
-              <ul className="space-y-1 text-gray-600 text-xs">
-                <li>• Rest day advantages</li>
-                <li>• Back-to-back detection</li>
-                <li>• Spread-adjusted ATS</li>
-                <li>• Higher-scoring baseline (113 PPG)</li>
-              </ul>
-            </div>
-            <div className="bg-white rounded-lg p-4 border border-gray-200">
-              <div className="font-bold text-blue-600 mb-2">NHL</div>
-              <ul className="space-y-1 text-gray-600 text-xs">
-                <li>• Lower-scoring model (3.0 GPG)</li>
-                <li>• Puck line analysis</li>
-                <li>• Elo gap filtering</li>
-                <li>• Goal-based thresholds</li>
-              </ul>
-            </div>
-            <div className="bg-white rounded-lg p-4 border border-gray-200">
-              <div className="font-bold text-purple-600 mb-2">CBB</div>
-              <ul className="space-y-1 text-gray-600 text-xs">
-                <li>• 350+ team tracking</li>
-                <li>• Conference-aware Elo</li>
-                <li>• Tournament detection</li>
-                <li>• Tempo-adjusted scoring</li>
-              </ul>
-            </div>
-          </div>
-        </div>
-
-        {/* High Conviction Explained */}
+        {/* Strong favorites explained */}
         <div className="bg-green-50 rounded-xl p-6 border border-green-200">
-          <h2 className="text-lg font-semibold text-gray-900 mb-4">
-            High Conviction Picks
-          </h2>
-          <p className="text-sm mb-4">
-            Not all picks are created equal. High conviction picks are filtered
-            based on criteria that have historically produced the best results.
-            These are the picks we&apos;re most confident in.
+          <h2 className="text-lg font-semibold text-gray-900 mb-4">Strong Favorites</h2>
+          <p className="text-sm">
+            A game is highlighted when one team is 65% or better to win. Those teams win often, and the
+            odds already reflect it, so a highlight is a forecast and not a sign of a good bet. For price
+            comparisons across bookmakers, see the EV page.
           </p>
-          <div className="text-sm space-y-3">
-            <div>
-              <div className="font-semibold text-gray-900 mb-1">
-                ATS / Spread / Puck Line
-              </div>
-              <ul className="text-xs text-gray-600 space-y-0.5">
-                <li>
-                  • <strong>NFL:</strong> 60%+ situation present (divisional,
-                  late season, large spread, Elo mismatch) AND not medium spread
-                  (3.5-6.5)
-                </li>
-                <li>
-                  • <strong>NBA:</strong> Model agrees with Vegas on the favorite
-                  AND spread edge confirms direction
-                </li>
-                <li>
-                  • <strong>NHL:</strong> Spread edge ≥0.75 goals AND Elo gap
-                  ≥80 points
-                </li>
-              </ul>
-            </div>
-            <div>
-              <div className="font-semibold text-gray-900 mb-1">Moneyline</div>
-              <p className="text-xs text-gray-600">
-                15%+ win probability edge over implied 50/50 (all sports)
-              </p>
-            </div>
-            <div>
-              <div className="font-semibold text-gray-900 mb-1">Over/Under</div>
-              <ul className="text-xs text-gray-600 space-y-0.5">
-                <li>
-                  • <strong>NFL/NBA:</strong> 5+ point edge vs Vegas total
-                </li>
-                <li>
-                  • <strong>NHL:</strong> 1.5+ goal edge vs Vegas total
-                </li>
-              </ul>
-            </div>
-          </div>
         </div>
 
         {/* Vegas Line Locking */}

@@ -1,9 +1,11 @@
-// Model freeze marker. Stamped on every stored result row as `modelVersion` so the edge ledger
-// identifies parameters only; it is NOT proof that a forecast existed before kickoff.
+// Two forecasts run side by side.
 //
-// 2026-09-11-freeze: mechanical fixes only (home advantage taken out of predicted totals and put
-// into the spread; NFL home field 3.0; NFL conviction count drops large-spread and Elo-mismatch;
-// preseason games no longer ingested). Every threshold and conviction rule is frozen as of this
-// date. Do NOT re-tune on stored history — judge on live results only. Bump this string when (and
-// only when) the model or a rule changes, and record why in CLAUDE.md.
-export const MODEL_VERSION = '2026-09-11-freeze';
+// MODEL_VERSION is what the site publishes: forecast v2 (src/lib/forecast-v2.ts), chosen 2026-12-24 by
+// a pregame-only replay and confirmed once on 1,564 games it had never seen. Shawn lifted the
+// 2026-09-11 freeze for this change. Bump it when the published forecast changes; record why in CLAUDE.md.
+//
+// LEGACY_MODEL_VERSION is the old Elo + scoring-average formula. It still runs, unpublished, and is
+// stamped on its own Firestore rows so old and new are graded on the same games.
+import { FORECAST_VERSION } from './forecast-v2.ts';
+export const MODEL_VERSION = FORECAST_VERSION;
+export const LEGACY_MODEL_VERSION = '2026-09-11-freeze';

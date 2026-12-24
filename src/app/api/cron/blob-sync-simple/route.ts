@@ -15,7 +15,8 @@ import {
   deleteDocsBatch,
 } from '@/services/firestore-admin-store';
 import { SportKey } from '@/services/firestore-types';
-import { MODEL_VERSION } from '@/lib/model-version';
+import { LEGACY_MODEL_VERSION } from '@/lib/model-version';
+import { publishV2 } from '@/lib/forecast-v2-blob';
 import { forecastProducer } from '@/lib/forecast-provenance';
 import { newClvAccumulator, addClv, finalizeClv, type ClvSummary } from '@/lib/clv';
 
@@ -83,6 +84,9 @@ interface HistoricalOdds {
   lastUpdatedAt?: string;
   vegasSpread: number;
   vegasTotal: number;
+  mlHome?: number;            // latest pregame moneyline (forecast v2)
+  mlAway?: number;
+  forecast?: unknown;         // forecast saved before the start, graded later
   capturedAt: string;
   lockedAt?: string; // Timestamp when odds were locked (1 hour before game)
 }
@@ -128,6 +132,7 @@ interface BlobState {
       overUnder: { wins: number; losses: number; pushes: number; winPct: number };
     };
     clvSummary?: ClvSummary;
+    record?: unknown;
     results: unknown[];
   };
 }
@@ -460,7 +465,7 @@ export async function GET(request: Request) {
         vegasSpread,
         vegasTotal,
         atsResult,
-        modelVersion: MODEL_VERSION,
+        modelVersion: LEGACY_MODEL_VERSION,
         ouVegasResult,
       });
 
@@ -691,7 +696,7 @@ export async function GET(request: Request) {
         // Use already locked odds - don't update
         vegasSpread = existingOdds.vegasSpread;
         vegasTotal = existingOdds.vegasTotal;
-      } else if (game.status !== 'final') {
+      } else if (game.status !== 'final' && hoursUntilGame > 0) {
         // Fetch latest odds from ESPN's FREE API (only for non-final games)
         const espnOdds = await fetchESPNOdds(game.id);
         if (espnOdds) {
@@ -708,6 +713,7 @@ export async function GET(request: Request) {
             }
             existing.vegasSpread = vegasSpread;
             existing.vegasTotal = vegasTotal;
+            if (espnOdds.homeML !== undefined && espnOdds.awayML !== undefined) { existing.mlHome = espnOdds.homeML; existing.mlAway = espnOdds.awayML; }
             existing.lastSeenSpread = vegasSpread;
             existing.lastSeenTotal = vegasTotal;
             existing.lastUpdatedAt = nowIso;
@@ -721,6 +727,8 @@ export async function GET(request: Request) {
               lastSeenTotal: vegasTotal,
               lastUpdatedAt: nowIso,
               capturedAt: nowIso,
+              mlHome: espnOdds.homeML,
+              mlAway: espnOdds.awayML,
             };
           }
           existingOdds = historicalOdds[game.id];
@@ -1080,6 +1088,13 @@ export async function GET(request: Request) {
       },
     };
 
+    // Forecast v2: replaces what is published; Firestore keeps the old formula's rows for comparison.
+    const legacySummary = blobData.backtest.summary;
+    const v2 = publishV2('nfl', { games: gamesWithPredictions, results: allBacktestResults as any[], odds: historicalOdds });
+    blobData.games = v2.games;
+    blobData.backtest = { summary: v2.summary, highConvictionSummary: v2.highConvictionSummary, record: v2.record, results: v2.results };
+    log(`Forecast v2 record: ${JSON.stringify(v2.record)}`);
+
     // 9. Persist to Firestore (source of truth)
     const syncTimestamp = new Date().toISOString();
 
@@ -1110,7 +1125,7 @@ export async function GET(request: Request) {
       },
     }));
 
-    const predictionDocs = gamesWithPredictions.map((entry: any) => ({
+    const predictionDocs = v2.games.map((entry: any) => ({
       id: entry.game.id,
       data: {
         ...entry.prediction,
@@ -1186,7 +1201,7 @@ export async function GET(request: Request) {
       season: currentSeason,
       currentWeek,
       processedGameIds: Array.from(processedGameIds),
-      backtestSummary: blobData.backtest.summary,
+      backtestSummary: legacySummary,
     });
 
     // Write heartbeat for cron monitoring

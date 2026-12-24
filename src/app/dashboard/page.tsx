@@ -585,7 +585,7 @@ export default function Dashboard() {
             }`}
           >
             <div className={`w-3 h-3 rounded-full ${showHighConvictionOnly ? 'bg-white' : 'bg-green-500'}`} />
-            High Conviction Only
+            Strong Favorites Only
           </button>
           <div className="flex items-center gap-1 text-sm">
             <span className="text-gray-500">Sort:</span>
@@ -724,7 +724,7 @@ export default function Dashboard() {
               { type: 'spread' as const, conf: atsConf, confVal: confOrder[atsConf] },
               { type: 'ml' as const, conf: mlConf, confVal: confOrder[mlConf] },
               { type: 'total' as const, conf: ouConf, confVal: confOrder[ouConf] },
-            ];
+            ].filter(p => p.type === 'ml' || (p.type === 'spread' ? ourSpread !== displaySpread : ourTotal !== displayTotal)); // no pick where we agree with the line
             const primaryPick = pickOptions.reduce((best, curr) =>
               curr.confVal > best.confVal ? curr : best
             );
@@ -872,7 +872,7 @@ export default function Dashboard() {
 
                 {/* Primary Pick Section */}
                 <div className="p-3 sm:p-4">
-                  <div className="text-[10px] font-semibold text-gray-400 uppercase tracking-wider mb-2">Model Pick</div>
+                  <div className="text-[10px] font-semibold text-gray-400 uppercase tracking-wider mb-2">Winner Pick</div>
 
                   {/* Primary Pick Button */}
                   <div className="relative">
@@ -1022,7 +1022,8 @@ export default function Dashboard() {
             const pickSide: 'home' | 'away' = pickHomeSpread ? 'home' : 'away';
             const atsWin = pickSide === 'home' ? homeCovered : !homeCovered;
 
-            if (ats === 0) { atsP++; if (atsConf === 'high') hiAtsP++; }
+            if (ourSpread === spreadForGrading) { /* no spread pick was made */ }
+          else if (ats === 0) { atsP++; if (atsConf === 'high') hiAtsP++; }
             else if (atsWin) {
               atsW++; if (atsConf === 'high') hiAtsW++;
             } else {
@@ -1035,7 +1036,8 @@ export default function Dashboard() {
             else { mlL++; if (mlConf === 'high') hiMlL++; }
 
             // O/U
-            if (actualTotal === vegasTotal) { ouP++; if (ouConf === 'high') hiOuP++; }
+            if (ourTotal === vegasTotal) { /* no total pick was made */ }
+          else if (actualTotal === vegasTotal) { ouP++; if (ouConf === 'high') hiOuP++; }
             else if (pickOver ? actualTotal > vegasTotal : actualTotal < vegasTotal) {
               ouW++; if (ouConf === 'high') hiOuW++;
             } else {
@@ -1048,7 +1050,7 @@ export default function Dashboard() {
           return (
             <div className="mt-8 mb-4 space-y-3">
               <div className="flex items-center gap-3 mb-3">
-                <h2 className="text-lg font-bold text-gray-500">Historical calculations · not pregame results</h2><p className="text-sm text-gray-600">These forecasts were rebuilt after games and cannot establish an edge.</p>
+                <h2 className="text-lg font-bold text-gray-500">Recent results</h2><p className="text-sm text-gray-600">Graded on each game&apos;s pregame line. Picking winners is not the same as beating the price.</p>
                 <div className="flex-1 h-px bg-gray-200"></div>
               </div>
 
@@ -1079,13 +1081,13 @@ export default function Dashboard() {
                 </div>
               </div>
 
-              {/* High Conviction Only */}
+              {/* Strong Favorites Only */}
               {hasHighConv && (
                 <div className="bg-green-50 rounded-xl p-4 border border-green-200">
                   <div className="flex items-center justify-between">
                     <span className="text-sm font-medium text-green-700 flex items-center gap-2">
                       <span className="w-3 h-3 bg-green-600 rounded"></span>
-                      High Conviction
+                      Strong Favorites
                     </span>
                     <div className="flex items-center gap-6 text-sm">
                       <div className="text-center">
@@ -1169,7 +1171,7 @@ export default function Dashboard() {
                 { type: 'spread' as const, conf: atsConf, confVal: confOrder[atsConf] },
                 { type: 'ml' as const, conf: mlConf, confVal: confOrder[mlConf] },
                 { type: 'total' as const, conf: ouConf, confVal: confOrder[ouConf] },
-              ];
+              ].filter(p => p.type === 'ml' || (p.type === 'spread' ? ourSpread !== displaySpread : ourTotal !== displayTotal)); // no pick where we agree with the line
               const primaryPick = pickOptions.reduce((best, curr) =>
                 curr.confVal > best.confVal ? curr : best
               );
@@ -1216,7 +1218,7 @@ export default function Dashboard() {
 
                   {/* Primary Pick Section */}
                   <div className="p-3 sm:p-4">
-                    <div className="text-[10px] font-semibold text-gray-400 uppercase tracking-wider mb-2">Model Pick</div>
+                    <div className="text-[10px] font-semibold text-gray-400 uppercase tracking-wider mb-2">Winner Pick</div>
 
                     {/* Primary Pick Button */}
                     <div className="relative">
