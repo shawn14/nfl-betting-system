@@ -34,7 +34,7 @@ Pooled log-loss gain 0.0515, week-clustered 95% interval [0.0337, 0.0693]. Witho
 Limits:
 - NFL probabilities were not better on this sample (difference -0.0094, interval [-0.0433, +0.0245]). Over the 303-game archive replay the market was better (0.612 vs 0.645).
 - Holdout probabilities come from spreads, because old rows never stored moneylines. NHL used only the puck-line side. Moneylines are stored from now on.
-- WNBA is off-season: archive evidence only (642 games).
+- WNBA was left out of the holdout by mistake. Its 23 games from 2026-09-27 on, first seen in the production log on 2026-12-24: v2 14-9 (60.9%, log loss 0.6651), old 18-5 (78.3%, 0.6102). Too few games to judge, but v2 did worse. Including them, winners are 68.1% against 64.2% over 1,587 games. The 642-game archive favors the market.
 - This is better forecasting, not a betting edge. A forecast equal to the market cannot beat the market's price. NHL totals leans won 51.5% on the archive and lost 5.2% at real prices.
 
 ## Forward record

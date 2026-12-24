@@ -2,7 +2,7 @@
 
 ## 2026-12-24 — forecast v2 (market-anchored)
 
-Published forecasts now start from the betting market. On 1,564 unseen games: 68.2% of winners against 64.0% for the old formula, log loss 0.5637 against 0.6152. NFL probabilities did not improve on this sample. No betting edge is claimed. Also fixed: college always picking the home team, empty boards when ESPN blocks us, NFL sync crash on missing injury dates, `/ev` crash on college games, live lines stored after kickoff. [Evidence and limits](docs/forecast-v2/README.md). Next evidence: `backtest.record.live`. Known: `npm run test:research` fails on Node 22 before and after this change.
+Published forecasts now start from the betting market. On 1,564 unseen games: 68.2% of winners against 64.0% for the old formula, log loss 0.5637 against 0.6152. NFL probabilities did not improve on this sample, and 23 WNBA games left out of it favored the old formula (18-5 against 14-9). No betting edge is claimed. Also fixed: college always picking the home team, empty boards when ESPN blocks us, NFL sync crash on missing injury dates, `/ev` crash on college games, live lines stored after kickoff. [Evidence and limits](docs/forecast-v2/README.md). Next evidence: `backtest.record.live`. Known: `npm run test:research` fails on Node 22 before and after this change.
 
 ## 2026-10-16 — research merged and disabled production independently verified
 

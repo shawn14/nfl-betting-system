@@ -91,7 +91,7 @@ const faqs = [
       },
       {
         q: 'How accurate are your picks?',
-        a: 'On 1,564 games from September 25 to December 24, 2026, the current method picked 68% of winners against 64% for our previous model, using only pregame information. That is better forecasting, not a betting edge: favorites win often and are priced that way. The results pages show the running record.',
+        a: 'On 1,587 games from September 25 to December 24, 2026, the current method picked 68% of winners against 64% for our previous model, using only pregame information. The previous model did better on the 23 WNBA games in that set. That is better forecasting, not a betting edge: favorites win often and are priced that way. The results pages show the running record.',
       },
       {
         q: 'Does overtime affect NHL puckline bets?',
