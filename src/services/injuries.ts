@@ -151,7 +151,7 @@ export function parseEspnInjuries(data: EspnInjuriesResponse, now: Date = new Da
 
 export async function fetchInjuries(): Promise<InjuryReport | null> {
   try {
-    const response = await fetch(ESPN_INJURIES_URL, { headers: { Accept: 'application/json' } });
+    const response = await fetch(ESPN_INJURIES_URL, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(20_000) });
     const contentType = response.headers.get('content-type') || '';
     if (!response.ok || !contentType.includes('json')) {
       console.error(`Injuries feed unavailable (injuries OFF): HTTP ${response.status} ${contentType}`);

@@ -1,4 +1,5 @@
-import { Team, Game } from '@/types';
+import type { Team, Game } from '@/types';
+import { espnFetch, espnHanging, EspnPausedError } from '../lib/espn-fetch.ts';
 
 const ESPN_BASE_URL = 'https://site.api.espn.com/apis/site/v2/sports';
 const ESPN_STANDINGS_URL = 'https://site.api.espn.com/apis/v2/sports/football/nfl/standings';
@@ -49,20 +50,23 @@ interface ESPNResponse {
  * (text/html, "<HTML><HEAD>...") instead of JSON; a bare response.json() then throws
  * "Unexpected token '<'" and kills the whole sync (seen on every sport Aug 30 – Sep 8 2026).
  * Retries twice with backoff and surfaces a clear error naming the status and content type.
+ * Every attempt has a time limit (src/lib/espn-fetch.ts).
  * Never add a spoofed browser User-Agent here: ESPN's edge 403s those; the default works.
  */
 export async function fetchEspnJson<T = any>(url: string, retries = 2, timeoutMs?: number): Promise<T> {
   let lastError: unknown;
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
-      const response = await fetch(url, timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : undefined);
-      const contentType = response.headers.get('content-type') || '';
-      if (!response.ok || !contentType.includes('json')) {
-        throw new Error(`ESPN ${response.status} ${contentType.split(';')[0] || 'no content-type'}: ${url}`);
-      }
-      return (await response.json()) as T;
+      return await espnFetch(url, async response => {
+        const contentType = response.headers.get('content-type') || '';
+        if (!response.ok || !contentType.includes('json')) {
+          throw new Error(`ESPN ${response.status} ${contentType.split(';')[0] || 'no content-type'}: ${url}`);
+        }
+        return (await response.json()) as T;
+      }, { timeoutMs });
     } catch (error) {
       lastError = error;
+      if (error instanceof EspnPausedError) break;   // waiting and retrying would only burn the sync's time
       if (attempt < retries) {
         await new Promise(resolve => setTimeout(resolve, 500 * 2 ** attempt));
       }
@@ -274,7 +278,8 @@ export async function fetchAllCompletedGames(): Promise<Partial<Game>[]> {
         });
       }
     } catch (error) {
-      console.error(`Error fetching week ${week}:`, error);
+      // A missed week would stay out of the ratings for the whole season: stop, and let the next run start over.
+      throw new Error(`Season read stopped at week ${week}; nothing saved, the next run starts over`, { cause: error });
     }
   }
 
@@ -399,7 +404,7 @@ export async function fetchNHLSchedule(dateStr?: string): Promise<Partial<Game>[
 }
 
 // Fetch NHL schedule for a date range (for backfill)
-export async function fetchNHLScheduleRange(startDate: Date, days: number): Promise<Partial<Game>[]> {
+export async function fetchNHLScheduleRange(startDate: Date, days: number, everyDay = false): Promise<Partial<Game>[]> {
   const allGames: Partial<Game>[] = [];
 
   for (let i = 0; i < days; i++) {
@@ -413,6 +418,8 @@ export async function fetchNHLScheduleRange(startDate: Date, days: number): Prom
       // Small delay to avoid rate limiting
       await new Promise(resolve => setTimeout(resolve, 100));
     } catch (error) {
+      if (everyDay) throw new Error(`Season read stopped at ${dateStr}; nothing saved, the next run starts over`, { cause: error });
+      if (espnHanging(error)) throw error;
       console.error(`Error fetching NHL schedule for ${dateStr}:`, error);
     }
   }
@@ -435,7 +442,7 @@ export async function fetchAllCompletedNHLGames(seasonYear?: number): Promise<Pa
 
   console.log(`Fetching NHL games from ${startDate.toISOString().split('T')[0]} to ${endDate.toISOString().split('T')[0]} (${daysDiff} days)`);
 
-  const allGames = await fetchNHLScheduleRange(startDate, Math.min(daysDiff, 300));
+  const allGames = await fetchNHLScheduleRange(startDate, Math.min(daysDiff, 300), true);
 
   // Filter to only completed games and sort chronologically
   return allGames

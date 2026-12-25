@@ -14,7 +14,7 @@ import { LEGACY_MODEL_VERSION } from '@/lib/model-version';
 import { publishV2 } from '@/lib/forecast-v2-blob';
 import { lockState } from '@/lib/odds-lock';
 import { forecastProducer } from '@/lib/forecast-provenance';
-import { fetchNHLTeams, fetchNHLSchedule, fetchNHLScheduleRange, fetchAllCompletedNHLGames } from '@/services/espn';
+import { fetchEspnJson, fetchNHLTeams, fetchNHLSchedule, fetchNHLScheduleRange, fetchAllCompletedNHLGames } from '@/services/espn';
 import { fetchNHLOdds, matchGameOdds, type EventOddsMap } from '@/services/odds';
 
 // NHL Constants - Initial estimates, will optimize via backtesting
@@ -104,20 +104,7 @@ async function fetchESPNOdds(eventId: string, retries = 2): Promise<{ homeSpread
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
       const url = `https://sports.core.api.espn.com/v2/sports/hockey/leagues/nhl/events/${eventId}/competitions/${eventId}/odds`;
-      const response = await fetch(url, {
-        headers: { 'Accept': 'application/json' },
-        signal: AbortSignal.timeout(5000), // 5 second timeout
-      });
-
-      if (!response.ok) {
-        if (attempt < retries) {
-          await new Promise(r => setTimeout(r, 200 * (attempt + 1))); // Exponential backoff
-          continue;
-        }
-        return null;
-      }
-
-      const data = await response.json();
+      const data = await fetchEspnJson(url, 0, 5000);
 
       // Get the first provider's odds (typically ESPN BET)
       const odds = data.items?.[0];
@@ -854,10 +841,17 @@ export async function GET(request: Request) {
 
     // Upload to Vercel Blob
     log('Uploading to Vercel Blob...');
-    const blob = await put('nhl-prediction-data.json', JSON.stringify(blobState), {
+    const blobJson = JSON.stringify(blobState);
+    const blob = await put('nhl-prediction-data.json', blobJson, {
       access: 'public',
       addRandomSuffix: false,
       allowOverwrite: true,
+    });
+
+    await setSportState(sport, {
+      lastBlobWriteAt: new Date().toISOString(),
+      lastBlobUrl: blob.url,
+      lastBlobSizeKb: Math.round(blobJson.length / 1024),
     });
 
     // Write heartbeat

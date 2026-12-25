@@ -1,5 +1,6 @@
 'use client';
 
+import FairPrice, { StrongFavoriteNote } from '@/components/FairPrice';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import RequireAuth from '@/components/RequireAuth';
 import { useAuth } from '@/components/AuthProvider';
@@ -573,6 +574,8 @@ export default function Dashboard() {
         </div>
       )}
 
+      {games.length > 0 && <StrongFavoriteNote sport="nfl" />}
+
       {/* Filter Controls */}
       {games.length > 0 && (
         <div className="flex flex-wrap items-center gap-3 mb-4">
@@ -603,7 +606,7 @@ export default function Dashboard() {
                 sortBy === 'conviction' ? 'bg-red-600 text-white' : 'text-gray-600 hover:bg-gray-100'
               }`}
             >
-              Conviction
+              Win chance
             </button>
           </div>
         </div>
@@ -934,6 +937,8 @@ export default function Dashboard() {
                       </div>
                     )}
                   </div>
+
+                  {isPremium && primaryPick.type === 'ml' && <FairPrice homeWinProb={homeWinProb} />}
 
                   {/* Secondary Picks - Muted Pills */}
                   {secondaryPicks.length > 0 && (

@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { StrongFavoriteNote } from '@/components/FairPrice';
 import { fetchBlobData, type NFLData, type GameWithPrediction } from '@/lib/blob-data';
 
 export const metadata: Metadata = {
@@ -78,7 +79,7 @@ function GameCard({ gp }: { gp: GameWithPrediction }) {
             )}
             {isBestBetMl && (
               <span className="px-2 py-0.5 bg-green-100 text-green-700 text-[10px] font-bold rounded-full uppercase">
-                ML Pick
+                Strong Favorite
               </span>
             )}
             {isBestBetOu && (
@@ -248,7 +249,7 @@ export default async function NFLPredictionsPage() {
         <div>
           <h1 className="text-xl font-bold text-gray-900">NFL Predictions</h1>
           <p className="text-sm text-gray-500 mt-1">
-            Elo-powered spread, moneyline &amp; over/under picks
+            Win chances and scores, starting from the betting line
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -283,6 +284,7 @@ export default async function NFLPredictionsPage() {
           <h2 className="text-sm font-bold text-green-700 uppercase tracking-wider mb-3">
             Strong Favorites ({bestBets.length})
           </h2>
+          <div className="mb-3"><StrongFavoriteNote sport="nfl" /></div>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {bestBets.map((gp) => (
               <GameCard key={gp.game.id} gp={gp} />
@@ -328,16 +330,16 @@ export default async function NFLPredictionsPage() {
           About Our NFL Predictions
         </h2>
         <p>
-          Prediction Matrix generates NFL betting predictions using a
-          proprietary Elo rating system, weather data for outdoor stadiums, and
-          real-time injury reports. Our model produces spread predictions,
-          over/under totals, and moneyline win probabilities for every NFL game.
+          Each forecast starts from the betting market: the moneyline, with the
+          bookmaker&apos;s margin removed, gives the win chance, and the spread and
+          total set the score. Games with no line yet use our own team ratings.
+          In our tests nothing we built beat the market&apos;s spread or total for
+          NFL games, so we publish no NFL spread or total picks.
         </p>
         <p>
-          High conviction picks are flagged when multiple favorable conditions
-          align — divisional matchups, late-season games, large Elo mismatches,
-          or significant spread edges. These filtered picks have historically
-          outperformed our overall predictions.
+          Strong favorites are teams at 65% or better to win. They win often, and
+          the odds already charge for that, so the label is a forecast and not a
+          sign of a good bet.
         </p>
         <p>
           Vegas lines are locked one hour before kickoff to ensure fair

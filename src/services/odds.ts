@@ -8,7 +8,7 @@ async function fetchSportOdds(sport: OddsSport): Promise<EventOddsMap> {
   const apiKey = process.env.NEXT_PUBLIC_ODDS_API_KEY;
   if (!apiKey) throw new Error('Odds API key not configured');
   const url = `${ODDS_API_BASE}/sports/${ODDS_SPORT_KEYS[sport]}/odds/?apiKey=${apiKey}&regions=us&markets=spreads,totals,h2h&oddsFormat=american&_t=${Date.now()}`;
-  const response = await fetch(url, {cache:'no-store',headers:{'Cache-Control':'no-cache'}});
+  const response = await fetch(url, {signal:AbortSignal.timeout(20_000),cache:'no-store',headers:{'Cache-Control':'no-cache'}});
   if (!response.ok) throw new Error(`Odds API error: ${response.status}`);
   const data: unknown = await response.json();
   return parseEventOdds(data,sport,new Date().toISOString());

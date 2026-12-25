@@ -14,6 +14,7 @@ import { LEGACY_MODEL_VERSION } from '@/lib/model-version';
 import { publishV2 } from '@/lib/forecast-v2-blob';
 import { lockState } from '@/lib/odds-lock';
 import { fetchEspnJson } from '@/services/espn';
+import { espnHanging } from '@/lib/espn-fetch';
 import { forecastProducer } from '@/lib/forecast-provenance';
 import { newClvAccumulator, addClv, finalizeClv, type ClvSummary } from '@/lib/clv';
 import { getRestDaysForGame, calculateRestAdjustment, restFavorsPick } from '@/services/nba-rest-days';
@@ -371,6 +372,7 @@ async function fetchNBAScheduleRange(
         });
       }
     } catch (error) {
+      if (espnHanging(error)) throw error;
       console.error(`Failed to fetch NBA schedule for ${dateStr}:`, error);
     }
 
@@ -436,7 +438,8 @@ async function fetchAllCompletedNBAGames(
         log(`Processed ${daysProcessed} days, found ${allGames.length} games...`);
       }
     } catch (error) {
-      console.error(`Error fetching ${dateStr}:`, error);
+      // A missed day would stay out of the ratings for the whole season: stop, and let the next run start over.
+      throw new Error(`Season read stopped at ${dateStr}; nothing saved, the next run starts over`, { cause: error });
     }
 
     // Move to next day
@@ -458,13 +461,7 @@ async function fetchAllCompletedNBAGames(
 async function fetchESPNOdds(eventId: string): Promise<{ homeSpread: number; total: number; homeML?: number; awayML?: number } | null> {
   try {
     const url = `https://sports.core.api.espn.com/v2/sports/basketball/leagues/wnba/events/${eventId}/competitions/${eventId}/odds`;
-    const response = await fetch(url);
-
-    if (!response.ok) {
-      return null;
-    }
-
-    const data = await response.json();
+    const data = await fetchEspnJson(url, 0);
 
     // Get the first provider's odds (typically ESPN BET)
     const odds = data.items?.[0];

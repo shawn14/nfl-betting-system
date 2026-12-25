@@ -27,6 +27,13 @@ Line-shop CLV also needs a later, timely close and game-grouped uncertainty: 126
 
 Evidence: [report](docs/reports/2026-10-15-edge-audit/edge-audit.html), [independent findings](docs/reports/2026-10-15-edge-audit/refuter-summary.txt). Offline proof: `node docs/reports/2026-10-15-edge-audit/refuter-proof.mjs`. Source / serving deployment / GitHub main verified at `6af083c277aa64fd13ec9269591fc57bdd611f68`.
 
+## ESPN time limits, fair prices and flag grading — 2026-12-25
+
+- Every ESPN call in a sync goes through `src/lib/espn-fetch.ts` (`fetchEspnJson`): 10s per attempt, and after 3 timeouts in a row on one host, calls to it fail at once for 60s. A schedule read that hits this stops the sync and keeps the last board. A first-of-season read stops on any day it cannot read and starts over next run. Proof on the real routes: `npm run test:espn`.
+- Strong favorites are not good bets: 13,972 replayed at closing moneylines lost 2.2%. Pages say so (`src/components/FairPrice.tsx`) and show the break-even price. Do not present them as bets.
+- Price flags are graded only by `src/lib/line-shop-ledger.ts`: the sharp price must be seen again after the flag and within 90 minutes of the start. `closeFair` alone is not a close, because the recorder fills it on the run that makes the flag. `npm run test:ledger`; shown on `/ev`.
+- `npm run test:research` needs Node 24 (production's version). On Node 22 the last digit of `Math.pow` differs.
+
 ## Prospective measurement — production release, collection off, 2026-10-16
 
 Canonical contract/proof/release path: [docs/measurement/README.md](docs/measurement/README.md). Only immutable pregame records in `predictionMeasurementsV1` can support forward claims; legacy results and `modelVersion` alone cannot. Model/weights/thresholds stay frozen. `FEATURE_MEASUREMENT_ENABLED` defaults off. New collector is free-source only; shopping reuses existing paid payloads after the existing state/output checkpoint. Never trigger paid crons as a test.
