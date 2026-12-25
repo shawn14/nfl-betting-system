@@ -18,6 +18,8 @@ const SPORTS: { sport: string; blob: string; label: string }[] = [
   { sport: 'cbb', blob: 'cbb-prediction-data.json', label: 'CBB' },
 ];
 const HORIZON_MS = 8 * 24 * 3600 * 1000;
+// College can have hundreds of priced games in the window, and the rule gives its forecast no weight: show the next ones.
+const MAX_GAMES: Record<string, number> = { cbb: 40 };
 
 interface BlobGame {
   game: { id: string; gameTime: string; status?: string; homeTeam?: { abbreviation: string }; awayTeam?: { abbreviation: string }; homeAbbr?: string; awayAbbr?: string };
@@ -53,7 +55,7 @@ export async function buildEvBoard(): Promise<{ rows: BoardRow[]; builtAt: strin
     const upcoming = (data?.games || []).filter(g => {
       const t = new Date(g.game.gameTime).getTime();
       return g.game.status !== 'final' && t > now && t - now < HORIZON_MS;
-    });
+    }).sort((a, b) => new Date(a.game.gameTime).getTime() - new Date(b.game.gameTime).getTime()).slice(0, MAX_GAMES[sport] ?? Infinity);
     return Promise.all(upcoming.map(async ({ game, prediction }): Promise<BoardRow> => {
       const px = await pricesFor(sport, game.id);
       const home = game.homeTeam?.abbreviation ?? game.homeAbbr ?? 'HOME', away = game.awayTeam?.abbreviation ?? game.awayAbbr ?? 'AWAY';
