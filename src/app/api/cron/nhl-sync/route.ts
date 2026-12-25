@@ -12,6 +12,7 @@ import {
 import { SportKey } from '@/services/firestore-types';
 import { LEGACY_MODEL_VERSION } from '@/lib/model-version';
 import { publishV2 } from '@/lib/forecast-v2-blob';
+import { lockState } from '@/lib/odds-lock';
 import { forecastProducer } from '@/lib/forecast-provenance';
 import { fetchNHLTeams, fetchNHLSchedule, fetchNHLScheduleRange, fetchAllCompletedNHLGames } from '@/services/espn';
 import { fetchNHLOdds, matchGameOdds, type EventOddsMap } from '@/services/odds';
@@ -503,7 +504,6 @@ export async function GET(request: Request) {
     }
 
     const now = new Date();
-    const oneHourFromNow = new Date(now.getTime() + 60 * 60 * 1000);
 
     // HARDENED: Fetch odds for ALL games - both upcoming AND completed games missing odds
     const upcomingGames = (allGames as any[]).filter(g => g.status !== 'final');
@@ -521,6 +521,7 @@ export async function GET(request: Request) {
       const espnOdds = await fetchESPNOdds(game.id);
       if (espnOdds) {
         historicalOdds[game.id] = {
+          ...historicalOdds[game.id], // keep a forecast saved before the start
           openingSpread: espnOdds.homeSpread,
           openingTotal: espnOdds.total,
           vegasSpread: espnOdds.homeSpread,
@@ -556,13 +557,14 @@ export async function GET(request: Request) {
 
       // Check if odds should be locked
       const storedOdds = historicalOdds[game.id];
-      if (storedOdds?.lockedAt) {
+      const lock = lockState(storedOdds, (gameTime.getTime() - now.getTime()) / 3600000);
+      if (lock === 'locked') {
         // Already locked, don't update
         continue;
       }
 
       // Lock odds 1 hour before game
-      if (gameTime <= oneHourFromNow && storedOdds) {
+      if (lock === 'lock-now') {
         storedOdds.lockedAt = now.toISOString();
         continue;
       }

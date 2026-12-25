@@ -12,6 +12,7 @@ import {
 import { SportKey } from '@/services/firestore-types';
 import { LEGACY_MODEL_VERSION } from '@/lib/model-version';
 import { publishV2 } from '@/lib/forecast-v2-blob';
+import { lockState } from '@/lib/odds-lock';
 import { fetchEspnJson } from '@/services/espn';
 import { forecastProducer } from '@/lib/forecast-provenance';
 import { newClvAccumulator, addClv, finalizeClv, type ClvSummary } from '@/lib/clv';
@@ -1026,16 +1027,15 @@ export async function GET(request: Request) {
 
       // Check existing/locked odds
       let existingOdds = historicalOdds[game.id];
-      const shouldLockNow = existingOdds && hoursUntilGame <= 1 && !existingOdds.lockedAt;
-      const oddsAreLocked = existingOdds?.lockedAt !== undefined;
+      const lock = lockState(existingOdds, hoursUntilGame);
 
-      if (shouldLockNow) {
+      if (lock === 'lock-now') {
         existingOdds.lockedAt = new Date().toISOString();
         existingOdds.closingSpread = existingOdds.lastSeenSpread ?? existingOdds.vegasSpread;
         existingOdds.closingTotal = existingOdds.lastSeenTotal ?? existingOdds.vegasTotal;
         vegasSpread = existingOdds.vegasSpread;
         vegasTotal = existingOdds.vegasTotal;
-      } else if (oddsAreLocked) {
+      } else if (lock === 'locked') {
         vegasSpread = existingOdds.vegasSpread;
         vegasTotal = existingOdds.vegasTotal;
       } else if (game.status !== 'final' && hoursUntilGame > 0) {

@@ -3,6 +3,7 @@
 // from ESPN, the real evaluateGame() the /ev page uses. No mocks. Prints every market and flags.
 //   npm run ev-board            (Node 22.18+; imports src/lib/*.ts directly)
 import { evaluateGame } from '../src/lib/ev-model.ts';
+import { evInput } from '../src/lib/ev-input.ts';
 import { parseEspnPrices, espnOddsUrl } from '../src/lib/espn-prices.ts';
 
 const BASE = process.env.PM_BASE || 'https://www.predictionmatrix.com';
@@ -21,7 +22,7 @@ for (const [sport, file] of Object.entries(BLOBS)) {
     const h = game.homeTeam.abbreviation, a = game.awayTeam.abbreviation;
     if (!px) { console.log(`${a}@${h}  no prices`); continue; }
     priced++;
-    const ev = evaluateGame(sport, h, a, prediction, px.current);
+    const ev = evaluateGame(sport, h, a, evInput(sport, prediction), px.current);
     console.log(`${a}@${h} ${game.gameTime.slice(0, 16)} (${px.provider})`);
     for (const m of ev.markets) {
       const s = m.sides.map(x => `${x.label} ${am(x.price)} fair ${pct(x.fairProb)} model ${pct(x.modelProb)} p ${pct(x.prob)} EV ${pct(x.ev)}`).join(' | ');

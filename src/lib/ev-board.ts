@@ -1,5 +1,6 @@
 import { fetchBlobData } from '@/lib/blob-data';
 import { parseEspnPrices, espnOddsUrl } from '@/lib/espn-prices';
+import { evInput } from '@/lib/ev-input';
 import { evaluateGame, type GameEv, type PredictionLike } from '@/lib/ev-model';
 
 /**
@@ -20,7 +21,7 @@ const HORIZON_MS = 8 * 24 * 3600 * 1000;
 
 interface BlobGame {
   game: { id: string; gameTime: string; status?: string; homeTeam?: { abbreviation: string }; awayTeam?: { abbreviation: string }; homeAbbr?: string; awayAbbr?: string };
-  prediction: PredictionLike & { predictedHomeScore?: number; predictedAwayScore?: number };
+  prediction: PredictionLike & { previousTotal?: number | null; predictedHomeScore?: number; predictedAwayScore?: number };
 }
 
 export interface BoardRow {
@@ -59,7 +60,7 @@ export async function buildEvBoard(): Promise<{ rows: BoardRow[]; builtAt: strin
       return {
         sport, label, id: game.id, home, away, gameTime: game.gameTime,
         provider: px?.provider ?? null,
-        ev: px ? evaluateGame(sport, home, away, prediction, px.current) : null,
+        ev: px ? evaluateGame(sport, home, away, evInput(sport, prediction), px.current) : null,
       };
     }));
   }));

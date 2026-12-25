@@ -25,6 +25,8 @@ export interface SavedForecast {
   vegasSpread: number | null; vegasTotal: number | null;
   old: { homeWinProb: number; spread: number; total: number } | null;
 }
+/** The old formula's numbers for the same game. */
+type PreviousForecast = { homeWinProb: number | null; spread?: number; total?: number };
 interface Tally { wins: number; losses: number; winPct: number; logLoss: number | null }
 export interface HeadToHead { games: number; since: string | null; current: Tally; previous: Tally }
 export interface V2Record { version: string; live: HeadToHead; replay: HeadToHead }
@@ -72,7 +74,7 @@ export function publishV2(sport: V2Sport, input: { games: Json[]; results: Json[
       ? { homeWinProb: saved.homeWinProb, homeScore: saved.homeScore, awayScore: saved.awayScore, spread: saved.spread, total: saved.total, basis: saved.basis }
       : forecastV2(sport, own, lineOf(odds, r));
     const line = live ? { spread: saved.vegasSpread, total: saved.vegasTotal } : lineOf(odds, r);
-    results.push(gradeRow(r, f, line, live, live ? saved.old?.homeWinProb ?? null : prob(r.homeWinProb), new Date(at).toISOString()));
+    results.push(gradeRow(r, f, line, live, live ? saved.old : { homeWinProb: prob(r.homeWinProb), spread: r.predictedSpread, total: r.predictedTotal }, new Date(at).toISOString()));
   }
 
   const games = input.games.map(entry => {
@@ -98,7 +100,9 @@ export function publishV2(sport: V2Sport, input: { games: Json[]; results: Json[
         vegasSpread: p.vegasSpread ?? null, vegasTotal: p.vegasTotal ?? null, old };
       input.odds[id] = { ...(odds ?? {}), forecast: record };
     }
-    return { ...entry, prediction: { ...p, gameId: id, ...display(sport, f, p) } };
+    // The EV rule and ledger still need the old formula's numbers; after the start, only the saved ones.
+    const previous = started && f === saved ? saved.old : old;
+    return { ...entry, prediction: { ...p, gameId: id, ...display(sport, f, p), previousSpread: previous?.spread, previousTotal: previous?.total } };
   });
 
   // The headline record is this season's, live and replay together; `record` keeps them apart.
@@ -131,7 +135,7 @@ const OLD_PICK_FIELDS = new Set(['spreadPick', 'spreadResult', 'atsResult', 'ouP
   'ouConfidence', 'mlConfidence', 'isHighConviction', 'spreadEdge', 'sixtyPlusFactors', 'restDays']);
 
 function gradeRow(r: Json, f: { homeWinProb: number; homeScore: number; awayScore: number; spread: number; total: number; basis: string },
-  line: MarketLine, live: boolean, previous: number | null, gameTime: string): Json {
+  line: MarketLine, live: boolean, previous: PreviousForecast | null, gameTime: string): Json {
   const h = r.actualHomeScore, a = r.actualAwayScore, total = h + a;
   const pickHome = f.homeWinProb > 0.5;
   const lean = finite(line.total) && line.total > 0 && Math.abs(f.total - line.total) >= 0.05 ? (f.total > line.total ? 'over' : 'under') : undefined;
@@ -140,7 +144,8 @@ function gradeRow(r: Json, f: { homeWinProb: number; homeScore: number; awayScor
   const base = Object.fromEntries(Object.entries(r).filter(([k]) => !OLD_PICK_FIELDS.has(k)));
   return { ...base, id: String(r.gameId), gameId: r.gameId, gameTime, modelVersion: FORECAST_VERSION, gradedFrom: live ? 'live' : 'replay', forecastBasis: f.basis,
     predictedHomeScore: f.homeScore, predictedAwayScore: f.awayScore, predictedSpread: f.spread, predictedTotal: f.total,
-    homeWinProb: Math.round(f.homeWinProb * 1000) / 1000, previousHomeWinProb: previous,
+    homeWinProb: Math.round(f.homeWinProb * 1000) / 1000, previousHomeWinProb: previous?.homeWinProb ?? null,
+    previousSpread: previous?.spread, previousTotal: previous?.total,
     vegasSpread: line.spread ?? undefined, vegasTotal: line.total ?? undefined,
     mlPick: pickHome ? 'home' : 'away', mlResult: h === a ? undefined : pickHome === (h > a) ? 'win' : 'loss',
     ...(lean ? { ouPick: lean, ouResult: ou, ouVegasResult: ou } : {}) };

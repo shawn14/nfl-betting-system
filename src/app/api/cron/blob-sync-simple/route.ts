@@ -17,6 +17,7 @@ import {
 import { SportKey } from '@/services/firestore-types';
 import { LEGACY_MODEL_VERSION } from '@/lib/model-version';
 import { publishV2 } from '@/lib/forecast-v2-blob';
+import { lockState } from '@/lib/odds-lock';
 import { forecastProducer } from '@/lib/forecast-provenance';
 import { newClvAccumulator, addClv, finalizeClv, type ClvSummary } from '@/lib/clv';
 
@@ -681,10 +682,9 @@ export async function GET(request: Request) {
 
       // Check if odds are already locked (stored and within 1 hour of game time)
       let existingOdds = historicalOdds[game.id];
-      const shouldLockNow = existingOdds && hoursUntilGame <= 1 && !existingOdds.lockedAt;
-      const oddsAreLocked = existingOdds?.lockedAt !== undefined;
+      const lock = lockState(existingOdds, hoursUntilGame);
 
-      if (shouldLockNow) {
+      if (lock === 'lock-now') {
         // Lock the odds now - set lockedAt timestamp
         existingOdds.lockedAt = new Date().toISOString();
         existingOdds.closingSpread = existingOdds.lastSeenSpread ?? existingOdds.vegasSpread;
@@ -692,7 +692,7 @@ export async function GET(request: Request) {
         vegasSpread = existingOdds.vegasSpread;
         vegasTotal = existingOdds.vegasTotal;
         log(`Locked odds for ${awayTeam.abbreviation}@${homeTeam.abbreviation}: spread ${vegasSpread}, total ${vegasTotal}`);
-      } else if (oddsAreLocked) {
+      } else if (lock === 'locked') {
         // Use already locked odds - don't update
         vegasSpread = existingOdds.vegasSpread;
         vegasTotal = existingOdds.vegasTotal;
