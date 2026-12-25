@@ -447,36 +447,18 @@ export async function fetchAllCompletedNHLGames(seasonYear?: number): Promise<Pa
 
 const ESPN_CBB_URL = 'https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball';
 const ESPN_CBB_STANDINGS_URL = 'https://site.api.espn.com/apis/v2/sports/basketball/mens-college-basketball/standings';
-const COLLEGE_LEAGUE_AVG_PPG = 72; // NCAA average ~72 PPG
 
 export async function fetchCollegeBasketballTeams(): Promise<any[]> {
   try {
     const data = await fetchEspnJson(`${ESPN_CBB_URL}/teams?limit=400`);
 
-    // Also fetch standings for PPG stats
+    // Conference names only. This feed's wins and points cover conference games alone, so in December a team
+    // shows one game or none: scoring averages come from the finished games instead (cbb-sync).
     const standingsData = await fetchEspnJson(ESPN_CBB_STANDINGS_URL);
-
-    // Build map of team stats from standings
-    const teamStats = new Map<string, { ppg: number; ppgAllowed: number; conference?: string }>();
+    const conferences = new Map<string, string>();
     for (const conf of standingsData.children || []) {
-      const conferenceName = conf.name || conf.abbreviation;
       for (const entry of conf.standings?.entries || []) {
-        const teamId = entry.team?.id;
-        if (!teamId) continue;
-        const stats: Record<string, number> = {};
-        for (const s of entry.stats || []) {
-          if (s.value !== undefined) {
-            stats[s.name] = s.value;
-          }
-        }
-        const gamesPlayed = (stats.wins || 0) + (stats.losses || 0);
-        if (gamesPlayed > 0) {
-          teamStats.set(teamId, {
-            ppg: stats.avgPointsFor || stats.pointsFor / gamesPlayed || COLLEGE_LEAGUE_AVG_PPG,
-            ppgAllowed: stats.avgPointsAgainst || stats.pointsAgainst / gamesPlayed || COLLEGE_LEAGUE_AVG_PPG,
-            conference: conferenceName,
-          });
-        }
+        if (entry.team?.id) conferences.set(entry.team.id, conf.name || conf.abbreviation);
       }
     }
 
@@ -485,15 +467,11 @@ export async function fetchCollegeBasketballTeams(): Promise<any[]> {
       const team = teamWrapper.team;
       if (!team) continue;
 
-      const stats = teamStats.get(team.id);
-
       teams.push({
         id: team.id,
         name: team.displayName || team.name,
         abbreviation: team.abbreviation || team.shortDisplayName,
-        ppg: stats?.ppg || COLLEGE_LEAGUE_AVG_PPG,
-        ppgAllowed: stats?.ppgAllowed || COLLEGE_LEAGUE_AVG_PPG,
-        conference: stats?.conference,
+        conference: conferences.get(team.id),
       });
     }
 

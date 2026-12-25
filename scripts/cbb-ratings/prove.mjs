@@ -101,12 +101,26 @@ const elo = list => { // independent replay, oldest first
   }
   return r;
 };
+const averages = list => {
+  const t = new Map();
+  const add = (id, f, a) => { const x = t.get(id) ?? [0, 0, 0]; t.set(id, [x[0] + 1, x[1] + f, x[2] + a]); };
+  for (const g of list) { add(g.homeId, g.hs, g.as); add(g.awayId, g.as, g.hs); }
+  return t;
+};
+const checkAverages = list => {
+  const want = averages(list);
+  for (const t of store.blob.teams) {
+    const [n, f, a] = want.get(t.id);
+    assert(Math.abs(t.ppg - f / n) < 1e-9 && Math.abs(t.ppgAllowed - a / n) < 1e-9, `averages of ${t.id}`);
+    assert.equal(store.docs.teams[t.id].gamesCounted, n);
+  }
+};
 const ratings = () => new Map(Object.values(store.docs.teams).map(t => [t.id, t.eloRating]));
 const seed = () => {
   const old = elo(featured);
   store.state = { season: 2027, processedGameIds: featured.map(g => g.id) };
   store.docs = {
-    teams: Object.fromEntries(teams.map(id => [id, { id, name: `Team ${id}`, abbreviation: `T${id}`, eloRating: old.get(id) }])),
+    teams: Object.fromEntries(teams.map(id => [id, { id, name: `Team ${id}`, abbreviation: `T${id}`, eloRating: old.get(id), ppg: 72, ppgAllowed: 72 }])),
     oddsLocks: Object.fromEntries(featured.map(g => [g.id, { vegasSpread: g.spread, vegasTotal: g.total, lockedAt: new Date(g.at).toISOString() }])),
     results: Object.fromEntries(featured.map(g => [g.id, { gameId: g.id, gameTime: new Date(g.at).toISOString(), homeTeamId: g.homeId, awayTeamId: g.awayId, homeTeam: `T${g.homeId}`, awayTeam: `T${g.awayId}`,
       actualHomeScore: g.hs, actualAwayScore: g.as, homeWinProb: 0.6, mlResult: 'win', atsResult: 'win', ouVegasResult: 'win', vegasSpread: g.spread, vegasTotal: g.total }])),
@@ -129,7 +143,8 @@ res = await sync(); assert.equal(res.status, 500); assert.equal(store.state.rati
 // 3. The rebuild: every Division I result, in order, from 1500. The graded record and stored lines do not move.
 const oddsBefore = structuredClone(store.docs.oddsLocks);
 res = await sync();
-assert.equal(res.status, 200, JSON.stringify(res.body)); assert.equal(calls.bare, 0); assert.equal(store.state.ratingsCoverage, 'division-1');
+assert.equal(res.status, 200, JSON.stringify(res.body)); assert.equal(calls.bare, 0); assert.equal(store.state.ratingsCoverage, 'division-1+points');
+checkAverages(rated);
 const full = ratings(), expected = elo(rated);
 assert.deepEqual([...full].sort(), [...expected].sort());
 assert.equal(new Set(store.state.processedGameIds).size, rated.length);
@@ -143,6 +158,7 @@ assert(store.blob.backtest.results.length === featured.length);
 const shown = store.blob.games.length; oddsDown = true;
 res = await sync();
 assert.equal(res.status, 200); assert.deepEqual([...ratings()].sort(), [...expected].sort());
+checkAverages(rated);
 assert(calls.days.length < 20, 'no second full-season fetch'); assert.equal(store.blob.games.length, shown);
 assert.equal(store.writes.results, 0, 'unchanged results are not rewritten');
 oddsDown = false;
@@ -151,7 +167,7 @@ const [done] = upcoming.filter(g => isD1.has(g.homeId) && isD1.has(g.awayId) && 
 done.final = true; mock.timers.setTime(done.at + 3 * 3600_000);
 await sync(); await sync();
 assert.equal(Object.keys(store.docs.results).length, featured.length + 1); assert.equal(store.blob.backtest.record.live.games, 1);
-assert.deepEqual([...ratings()].sort(), [...elo([...rated, done])].sort());
+assert.deepEqual([...ratings()].sort(), [...elo([...rated, done])].sort()); checkAverages([...rated, done]);
 
 const atStart = r => [...r.values()].filter(x => x === 1500).length;
 console.log(JSON.stringify({ games: { featured: featured.length, all: rated.length }, teams: teams.length, teamsStillAt1500: { before: atStart(before), after: atStart(full) },
