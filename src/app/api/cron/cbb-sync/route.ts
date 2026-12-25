@@ -34,8 +34,9 @@ const SPREAD_REGRESSION = 0.4;
 const ELO_CAP = 20;
 
 // What the stored ratings were built from. Any other value (or none) in the sport state triggers ONE rebuild of
-// this season's Elo from every finished Division I game. 2026-12-25: featured games only -> all of Division I.
-const RATINGS_COVERAGE = 'division-1';
+// this season's Elo and scoring averages from every finished Division I game. 2026-12-25: featured games only ->
+// all of Division I -> the same games also give points for and against.
+const RATINGS_COVERAGE = 'division-1+points';
 // Results rows sent to the browser. The data route is a serverless response, capped at 4.5 MB.
 const MAX_PUBLISHED_RESULTS = 2000;
 const ODDS_BUDGET_MS = 100_000; // of the 300 s this route may run
@@ -75,6 +76,18 @@ interface TeamData {
   ppg?: number;
   ppgAllowed?: number;
   conference?: string;
+  // Season totals from the same games that move the rating; the averages come from these.
+  gamesCounted?: number;
+  pointsFor?: number;
+  pointsAgainst?: number;
+}
+
+function addScore(team: TeamData, scored: number, allowed: number) {
+  team.gamesCounted = (team.gamesCounted ?? 0) + 1;
+  team.pointsFor = (team.pointsFor ?? 0) + scored;
+  team.pointsAgainst = (team.pointsAgainst ?? 0) + allowed;
+  team.ppg = team.pointsFor / team.gamesCounted;
+  team.ppgAllowed = team.pointsAgainst / team.gamesCounted;
 }
 
 const espnJson = (url: string) => fetchEspnJson(url, 2, 20_000);
@@ -269,6 +282,8 @@ export async function GET(request: Request) {
     let espnTeams: any[] | null = null;
     if (existingTeams.length && !shouldReset) {
       for (const team of existingTeams) {
+        // Saving never clears a field, so a team without games would keep its old averages.
+        if (team.gamesCounted === 0) team.ppg = team.ppgAllowed = undefined;
         teamsMap.set(team.id, team);
       }
       log(`Loaded ${teamsMap.size} teams with existing Elos from Firestore`);
@@ -282,15 +297,13 @@ export async function GET(request: Request) {
           name: team.name || '',
           abbreviation: team.abbreviation || '',
           eloRating: 1500,  // ALL teams start at 1500 like NBA
-          ppg: team.ppg,
-          ppgAllowed: team.ppgAllowed,
           conference: team.conference,
         });
       }
       log(`Fetched ${teamsMap.size} teams with Elo 1500`);
     }
 
-    // Refresh PPG stats each run
+    // Refresh names and conferences each run
     const latestTeams = espnTeams ?? await fetchCollegeBasketballTeams();
     for (const team of latestTeams) {
       if (!team.id) continue;
@@ -298,8 +311,6 @@ export async function GET(request: Request) {
       if (existing) {
         existing.name = team.name || existing.name;
         existing.abbreviation = team.abbreviation || existing.abbreviation;
-        existing.ppg = team.ppg || existing.ppg;
-        existing.ppgAllowed = team.ppgAllowed || existing.ppgAllowed;
         existing.conference = team.conference || existing.conference;
       }
     }
@@ -348,7 +359,9 @@ export async function GET(request: Request) {
         for (const team of latestTeams) {
           if (team.id && !teamsMap.has(team.id)) teamsMap.set(team.id, { ...team, name: team.name || '', abbreviation: team.abbreviation || '' });
         }
-        for (const team of teamsMap.values()) team.eloRating = 1500;
+        for (const team of teamsMap.values()) {
+          Object.assign(team, { eloRating: 1500, gamesCounted: 0, pointsFor: 0, pointsAgainst: 0, ppg: undefined, ppgAllowed: undefined });
+        }
         processedGameIds.clear();
         log(`Rebuilding ratings from ${completedGames.length} finished games since ${new Date(seasonStart).toISOString().slice(0, 10)}`);
       }
@@ -549,6 +562,9 @@ export async function GET(request: Request) {
       );
       homeTeam.eloRating = homeNewElo;
       awayTeam.eloRating = awayNewElo;
+      // Before the first rebuild there are no totals to add to.
+      if (homeTeam.gamesCounted !== undefined) addScore(homeTeam, game.homeScore, game.awayScore);
+      if (awayTeam.gamesCounted !== undefined) addScore(awayTeam, game.awayScore, game.homeScore);
 
       processedGameIds.add(game.id);
     }
@@ -978,6 +994,9 @@ export async function GET(request: Request) {
       id: team.id,
       data: {
         ...team,
+        gamesCounted: teamsMap.get(team.id)?.gamesCounted,
+        pointsFor: teamsMap.get(team.id)?.pointsFor,
+        pointsAgainst: teamsMap.get(team.id)?.pointsAgainst,
         sport,
         updatedAt: syncTimestamp,
       },
