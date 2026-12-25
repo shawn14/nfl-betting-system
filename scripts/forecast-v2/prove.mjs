@@ -4,6 +4,9 @@ import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import { FORECAST_VERSION, Ratings, forecastV2, marketWinProb } from '../../src/lib/forecast-v2.ts';
 import { publishV2 } from '../../src/lib/forecast-v2-blob.ts';
+import { lockState } from '../../src/lib/odds-lock.ts';
+import { evInput } from '../../src/lib/ev-input.ts';
+import { evaluateGame } from '../../src/lib/ev-model.ts';
 const seeds = JSON.parse(fs.readFileSync('src/data/ratings-seed.json', 'utf8'));
 const { sports } = JSON.parse(fs.readFileSync('docs/forecast-v2/holdout-2026-12-24.json', 'utf8'));
 const NOW = Date.parse('2026-12-24T19:00:00Z');
@@ -62,4 +65,23 @@ assert.equal(forecastV2('nba', { home: 115, away: 110 }, {}).basis, 'ratings');
 // 6. College probabilities are fractions (they used to be 0-100, so every pick was the home team).
 const cbb = publishV2('cbb', { games: [{ game: { id: 'c', gameTime: '2026-12-30T00:00Z', status: 'scheduled', homeTeamId: '228', awayTeamId: '258', homeAbbr: 'CLEM', awayAbbr: 'UVA' }, prediction: { homeWinProbability: 41, vegasSpread: 10.5, vegasTotal: 140.5 } }], results: [], odds: {}, now: NOW }).games[0].prediction;
 assert(cbb.homeWinProbability > 0 && cbb.homeWinProbability < 0.5);
-console.log('PASS holdout, no-lookahead, saved-forecast, bad-quote and college checks');
+// 7. A forecast saved before any line exists must not lock the game: the line can still arrive in the last hour.
+const lateGame = game('scheduled'); lateGame.prediction.vegasSpread = lateGame.prediction.vegasTotal = undefined;
+const late7 = {};
+publishV2('nfl', { games: [lateGame], results: [], odds: late7, now: start - 5 * 36e5 });
+assert(late7.g1.forecast); assert.equal(lockState(late7.g1, 0.5), 'open');
+assert.equal(lockState({ ...late7.g1, lockedAt: 'x' }, 0.5), 'open');                 // empty records locked before this fix recover
+Object.assign(late7.g1, { vegasSpread: 6.5, vegasTotal: 35.5 });
+assert.equal(lockState(late7.g1, 2), 'open'); assert.equal(lockState(late7.g1, 0.5), 'lock-now'); assert.equal(lockState(late7.g1, -1), 'lock-now');
+assert.equal(lockState({ ...late7.g1, lockedAt: 'x' }, 0.5), 'locked'); assert.equal(lockState(undefined, 0.5), 'open');
+
+// 8. The EV rule compares the OLD total with the market, before the start, during the game and in graded rows.
+assert.equal(pre.predictedTotal, 35.5); assert.equal(pre.previousTotal, 41.3);
+const px = { totalLine: 35.5, overPrice: -110, underPrice: -110 };
+const total = (sport, p) => evaluateGame(sport, 'PHI', 'HOU', evInput(sport, p), px).markets.find(m => m.market === 'total');
+assert.equal(total('nfl', pre).best?.label, 'Over 35.5');
+assert.deepEqual(total('nfl', pre), evaluateGame('nfl', 'PHI', 'HOU', { predictedTotal: 41.3 }, px).markets[0]);
+assert.equal(total('nfl', { ...pre, previousTotal: undefined }), undefined);           // missing is absent, not a fake 50%
+assert.equal(evInput('nba', pre), pre);
+assert.equal(during.previousTotal, 41.3); assert.equal(final.results[0].previousTotal, 41.3); assert.equal(final.results[0].previousSpread, 9);
+console.log('PASS holdout, no-lookahead, saved-forecast, bad-quote, college, late-line and EV-input checks');

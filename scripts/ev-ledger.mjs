@@ -174,7 +174,10 @@ async function analyse(sport) {
   const meta = LEDGER.sports[sport];
   const [preFrom, preTo] = meta.preseason_span || [null, null];
   const liveFrom = LEDGER.live_boundary[sport];
+  // Rows graded by forecast v2 publish the market's own numbers; the ledger grades the old formula.
   const all = (blob.backtest?.results || [])
+    .map(r => r.gradedFrom ? { ...r, homeWinProb: r.previousHomeWinProb, predictedSpread: r.previousSpread, predictedTotal: r.previousTotal } : r)
+    .filter(r => Number.isFinite(r.predictedSpread) && Number.isFinite(r.predictedTotal))
     .filter(r => r.gameId && r.actualHomeScore !== undefined)
     .filter(r => !(preFrom && r.gameTime.slice(0, 10) >= preFrom && r.gameTime.slice(0, 10) <= preTo))
     .sort((a, b) => a.gameTime.localeCompare(b.gameTime));

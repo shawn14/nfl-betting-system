@@ -41,6 +41,11 @@ Limits:
 
 Each sync writes the current forecast, new and old, to the game's `oddsLocks` record until the start, then grades that saved copy. `backtest.record.live` is that record; `replay` is earlier games rebuilt from locked lines. The old formula still runs and keeps its own Firestore rows (`2026-09-11-freeze`), unpublished. The separate measurement collector stays off.
 
+## Two rules for code that reads this
+
+- Published totals and spreads are the market line. Anything that measures our disagreement with the market (the `/ev` NFL totals signal, `npm run ev-ledger`) must read `previousTotal` / `previousSpread`, the old formula's numbers. `src/lib/ev-input.ts` does this for the EV rule.
+- An `oddsLocks` record may hold only a saved forecast and no line. Use `lockState()` in `src/lib/odds-lock.ts`; a record with no line never locks.
+
 ## Commands
 
 `npm run test:forecast` proves the holdout, no look-ahead, saved forecasts and bad-quote handling. `npm run forecast-seed` rebuilds the ratings seed. `scripts/forecast-v2/research/` holds the exploratory Python (paths are for the research sandbox).
