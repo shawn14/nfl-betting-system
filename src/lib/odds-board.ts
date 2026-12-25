@@ -1,5 +1,4 @@
 import { gunzipSync } from 'zlib';
-import { impliedProb } from '@/lib/fair-value';
 import { shop, propMarkets, type OddsApiEvent, type ShopResult, type SideShop } from '@/lib/line-shop';
 
 /**
@@ -33,19 +32,6 @@ async function get<T>(file: string): Promise<T | null> {
 
 export const loadBoard = () => get<Board>('latest.json');
 export const loadLedger = () => get<Ledger>('ledger.json');
-
-/**
- * Closing line value of every ledger flag whose game has started: the sharp fair probability of the
- * same side at the same line on the last run before the game, minus the probability the price paid.
- */
-export function ledgerClv(ledger: Ledger | null, now = Date.now()) {
-  const closed = (ledger?.entries ?? []).filter(e => Date.parse(e.commence) <= now && e.closeFair != null);
-  const clv = closed.map(e => e.closeFair! - impliedProb(e.price));
-  const n = clv.length;
-  const mean = n ? clv.reduce((a, b) => a + b, 0) / n : 0;
-  const se = n > 1 ? Math.sqrt(clv.reduce((s, x) => s + (x - mean) ** 2, 0) / (n - 1) / n) : 0;
-  return { flagged: ledger?.entries.length ?? 0, graded: n, clv: mean, se, pctPositive: n ? clv.filter(x => x > 0).length / n : 0 };
-}
 
 // ---------------------------------------------------------------- NFL player props (no extra credits)
 

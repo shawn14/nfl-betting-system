@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';import fs from 'node:fs/promises';
 import {researchReport,researchDecision,RESEARCH_POLICY,registrationId,validRegistration,consistentResearchCapture} from '../../src/lib/measurement/research.ts';
 import {RESEARCH_HASH,RESEARCH_FILES} from '../../src/lib/measurement/research-identity.ts';
 import {digest,settle} from '../../src/lib/measurement/core.ts';
+// The stored capture came from production (Node 24). Other versions differ in the last digit of Math.pow, so its exact replay fails there.
+assert(Number(process.versions.node.split('.')[0])===24,`Run this proof on Node 24, the version production uses (this is ${process.version})`);
 const source=JSON.parse(await fs.readFile(new URL('../../docs/measurement/source-diagnosis/deployed.json',import.meta.url)));
 assert.equal(source.ok,true);assert.equal(source.region,'iad1');assert(source.checks.every(x=>x.status===200));
 const raw=source.candidate;assert(raw);assert.equal(raw.markets.length,3);assert(!raw.committedAt,'Transient probe must never masquerade as a stored capture');

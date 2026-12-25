@@ -90,7 +90,7 @@ export async function fetchWeatherForVenue(venueName: string, gameTime: Date): P
     url = `${OPENWEATHER_BASE}/forecast?lat=${stadium.lat}&lon=${stadium.lon}&appid=${apiKey}&units=imperial`;
   }
 
-  const response = await fetch(url);
+  const response = await fetch(url, { signal: AbortSignal.timeout(8_000) });
   if (!response.ok) {
     console.error('Weather API error:', response.statusText);
     return null;

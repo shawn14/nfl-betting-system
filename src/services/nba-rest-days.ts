@@ -7,6 +7,8 @@
  * - Rest advantage matters more for road teams
  */
 
+import { fetchEspnJson } from './espn.ts';
+
 interface TeamScheduleGame {
   id: string;
   date: string; // ISO date string
@@ -44,14 +46,7 @@ async function fetchTeamSchedule(teamId: string, league: RestDaysLeague = 'nba')
 
   try {
     const url = `https://site.api.espn.com/apis/site/v2/sports/basketball/${league}/teams/${teamId}/schedule`;
-    const response = await fetch(url);
-
-    if (!response.ok) {
-      console.error(`Failed to fetch ${league} schedule for team ${teamId}: ${response.status}`);
-      return [];
-    }
-
-    const data = await response.json();
+    const data = await fetchEspnJson(url, 0);
     const games: TeamScheduleGame[] = [];
 
     for (const event of data.events || []) {

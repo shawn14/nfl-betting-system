@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import RequireAuth from '@/components/RequireAuth';
 import NoGamesNotice from '@/components/NoGamesNotice';
+import FairPrice, { StrongFavoriteNote } from '@/components/FairPrice';
 import { useAuth } from '@/components/AuthProvider';
 
 const PRICE_MONTHLY = 'price_1ShIDiLrg7E2vwVZuULXQybz';
@@ -518,6 +519,8 @@ export default function CBBDashboard() {
         </div>
       )}
 
+      {displayGames.length > 0 && <StrongFavoriteNote sport="cbb" />}
+
       {/* Filter Controls */}
       {displayGames.length > 0 && (
         <div className="flex flex-wrap items-center gap-3 mb-4">
@@ -548,7 +551,7 @@ export default function CBBDashboard() {
                 sortBy === 'conviction' ? 'bg-purple-500 text-white' : 'text-gray-600 hover:bg-gray-100'
               }`}
             >
-              Conviction
+              Win chance
             </button>
           </div>
         </div>
@@ -759,6 +762,8 @@ export default function CBBDashboard() {
                         </span>
                       </div>
                     </div>
+
+                    {isPremium && primaryPick.type === 'ml' && <FairPrice homeWinProb={homeWinProb} />}
 
                     {/* Secondary Picks - Muted Pills */}
                     {secondaryPicks.length > 0 && (

@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { put } from '@vercel/blob';
-import { fetchNFLTeams, fetchNFLSchedule, fetchAllCompletedGames } from '@/services/espn';
+import { fetchEspnJson, fetchNFLTeams, fetchNFLSchedule, fetchAllCompletedGames } from '@/services/espn';
 import { updateEloAfterGame } from '@/services/elo';
 import { fetchWeatherForVenue, getWeatherImpact } from '@/services/weather';
 import { fetchInjuries, getGameInjuryImpact, InjuryReport } from '@/services/injuries';
@@ -37,13 +37,7 @@ const ELO_CAP = 16;                // Max ±8 pts per team to prevent unrealisti
 async function fetchESPNOdds(eventId: string): Promise<{ homeSpread: number; total: number; homeML?: number; awayML?: number } | null> {
   try {
     const url = `https://sports.core.api.espn.com/v2/sports/football/leagues/nfl/events/${eventId}/competitions/${eventId}/odds`;
-    const response = await fetch(url);
-
-    if (!response.ok) {
-      return null;
-    }
-
-    const data = await response.json();
+    const data = await fetchEspnJson(url, 0);
 
     // Get the first provider's odds (typically ESPN BET)
     const odds = data.items?.[0];
