@@ -83,6 +83,8 @@ Also: `cron/health` (heartbeat for all sports), and daily odds backfills `admin/
 
 Each sport page tree (`src/app/<sport>/`) reads its blob through a same-name proxy route (`src/app/<sport>-prediction-data.json/route.ts`). Sport keys live in `SportKey` (`src/services/firestore-types.ts`). The sport sync endpoints (`nfl`/`nba`/`nhl`/`wnba`) are open (no auth); `cbb-sync` requires `?secret=$CRON_SECRET` only for the destructive `?reset=true` path.
 
+**CBB coverage:** ESPN's college scoreboard returns featured games only unless the URL has `groups=50&limit=500`; use `src/lib/cbb-schedule.ts`. Every Division I result moves Elo, but only games published with a pregame line are graded. The state field `ratingsCoverage` records what the stored Elo was built from: changing `RATINGS_COVERAGE` in `cbb-sync/route.ts` makes the next sync rebuild the season's Elo once (it postpones itself if any day cannot be read). Proof on real games, no network: `npm run test:cbb`.
+
 **WNBA** was cloned from the NBA vertical (May 2026). It runs in-season May–Oct and uses lower scoring constants (`LEAGUE_AVG_PPG = 84`, O/U pivot ~165) and conference (not division) grouping. Its model parameters (`HOME_COURT_ADVANTAGE`, Elo constants, conviction avoid-lists) are NBA defaults pending grid-search tuning once historical WNBA odds are backfilled via `admin/backfill-wnba-odds`. ESPN league slug is `basketball/wnba`; The Odds API key is `basketball_wnba` (`fetchWNBAOdds` in `src/services/odds.ts`).
 
 ## Architecture Reference

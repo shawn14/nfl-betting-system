@@ -15,6 +15,7 @@ import { publishV2 } from '@/lib/forecast-v2-blob';
 import { forecastProducer } from '@/lib/forecast-provenance';
 import { fetchCollegeBasketballOdds, matchGameOdds, type EventOddsMap } from '@/services/odds';
 import { fetchCollegeBasketballTeams, fetchESPNCollegeBasketballOdds, fetchEspnJson } from '@/services/espn';
+import { CBB_SCOREBOARD, fetchCbbDays, parseScoreboard, pool, rebuildProblem, type CbbGame } from '@/lib/cbb-schedule';
 import { CBB_LEAGUE_AVG_PPG, INITIAL_ELO_BY_TIER, getConferenceTier } from '@/types/cbb';
 import { newClvAccumulator, addClv, finalizeClv } from '@/lib/clv';
 
@@ -31,6 +32,13 @@ const ELO_HOME_ADVANTAGE = 160; // was 48
 const WIN_PROB_ELO_DIVISOR = 350; // logistic scale; was 400
 const SPREAD_REGRESSION = 0.4;
 const ELO_CAP = 20;
+
+// What the stored ratings were built from. Any other value (or none) in the sport state triggers ONE rebuild of
+// this season's Elo from every finished Division I game. 2026-12-25: featured games only -> all of Division I.
+const RATINGS_COVERAGE = 'division-1';
+// Results rows sent to the browser. The data route is a serverless response, capped at 4.5 MB.
+const MAX_PUBLISHED_RESULTS = 2000;
+const ODDS_BUDGET_MS = 100_000; // of the 300 s this route may run
 
 function getSeasonStartDate(seasonYear: number): Date {
   // College basketball season starts in November
@@ -69,109 +77,13 @@ interface TeamData {
   conference?: string;
 }
 
-async function fetchCollegeBasketballSchedule(seasonYear?: number): Promise<any[]> {
-  try {
-    const data = await fetchEspnJson('https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/scoreboard');
+const espnJson = (url: string) => fetchEspnJson(url, 2, 20_000);
 
-    const games: any[] = [];
-    for (const event of data.events || []) {
-      if ((event as any)?.season?.type === 1) continue; // skip preseason (ESPN season.type 1) — added 2026-09-11
-      const competition = event.competitions?.[0];
-      if (!competition) continue;
-
-      const homeTeam = competition.competitors?.find((c: any) => c.homeAway === 'home');
-      const awayTeam = competition.competitors?.find((c: any) => c.homeAway === 'away');
-
-      if (!homeTeam || !awayTeam) continue;
-
-      const statusType = event.status?.type?.name;
-      let status = 'scheduled';
-      if (statusType === 'STATUS_FINAL') status = 'final';
-      else if (statusType === 'STATUS_IN_PROGRESS') status = 'in_progress';
-
-      games.push({
-        id: event.id,
-        homeTeamId: homeTeam.team?.id,
-        awayTeamId: awayTeam.team?.id,
-        homeScore: parseInt(homeTeam.score || '0'),
-        awayScore: parseInt(awayTeam.score || '0'),
-        status,
-        gameTime: event.date,
-        season: event.season?.year || seasonYear,
-      });
-    }
-
-    return games;
-  } catch (error) {
-    console.error('Failed to fetch CBB schedule:', error);
-    throw error;
-  }
-}
-
-async function fetchCollegeBasketballScheduleRange(startDate: Date, days: number, seasonYear?: number): Promise<any[]> {
-  const allGames: any[] = [];
-  const seenIds = new Set<string>();
-
-  for (let i = 0; i < days; i++) {
-    const date = new Date(startDate);
-    date.setDate(date.getDate() + i);
-    const dateStr = date.toISOString().split('T')[0].replace(/-/g, '');
-
-    try {
-      const url = `https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/scoreboard?dates=${dateStr}`;
-      const data = await fetchEspnJson(url);
-
-      for (const event of data.events || []) {
-
-        if ((event as any)?.season?.type === 1) continue; // skip preseason (ESPN season.type 1) — added 2026-09-11
-        if (seenIds.has(event.id)) continue;
-        seenIds.add(event.id);
-
-        const competition = event.competitions?.[0];
-        if (!competition) continue;
-
-        const homeTeam = competition.competitors?.find((c: any) => c.homeAway === 'home');
-        const awayTeam = competition.competitors?.find((c: any) => c.homeAway === 'away');
-
-        if (!homeTeam || !awayTeam) continue;
-
-        const statusType = event.status?.type?.name;
-        let status = 'scheduled';
-        if (statusType === 'STATUS_FINAL') status = 'final';
-        else if (statusType === 'STATUS_IN_PROGRESS') status = 'in_progress';
-
-        allGames.push({
-          id: event.id,
-          homeTeamId: homeTeam.team?.id,
-          awayTeamId: awayTeam.team?.id,
-          homeScore: parseInt(homeTeam.score || '0'),
-          awayScore: parseInt(awayTeam.score || '0'),
-          status,
-          gameTime: event.date,
-          season: event.season?.year || seasonYear,
-        });
-      }
-    } catch (error) {
-      console.error(`Failed to fetch CBB schedule for ${dateStr}:`, error);
-    }
-  }
-
-  return allGames;
-}
-
-async function fetchAllCompletedCollegeBasketballGames(log: (msg: string) => void, seasonYear?: number): Promise<any[]> {
-  const year = seasonYear || new Date().getFullYear();
-  const startDate = getSeasonStartDate(year);
-  const endDate = new Date();
-
-  const daysDiff = Math.ceil((endDate.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24));
-  log(`Fetching CBB games from ${startDate.toISOString().split('T')[0]} to ${endDate.toISOString().split('T')[0]} (${daysDiff} days)`);
-
-  const allGames = await fetchCollegeBasketballScheduleRange(startDate, Math.min(daysDiff, 180));
-
-  return allGames
-    .filter(g => g.status === 'final')
-    .sort((a, b) => new Date(a.gameTime!).getTime() - new Date(b.gameTime!).getTime());
+/** Every day from November 1 through today (UTC dates; ESPN's day is US Eastern, which is never ahead). */
+async function fetchSeasonToDate(seasonYear: number) {
+  const start = getSeasonStartDate(seasonYear);
+  const days = Math.min(Math.ceil((Date.now() - start.getTime()) / 86400_000), 180);
+  return fetchCbbDays(espnJson, start, days, seasonYear);
 }
 
 function predictScore(
@@ -308,7 +220,10 @@ export async function GET(request: Request) {
     const sport: SportKey = 'cbb';
     const rawState = await getSportState(sport);
 
-    const todaySchedule = await fetchCollegeBasketballSchedule().catch(() => null);
+    const todaySchedule = await espnJson(CBB_SCOREBOARD).then(d => parseScoreboard(d)).catch(error => {
+      console.error('Failed to fetch CBB schedule:', error);
+      return null;
+    });
     const fullSchedule = todaySchedule ?? [];
     const scheduleSeasons = fullSchedule.map(g => g.season).filter(Boolean) as number[];
     const inferredSeason = scheduleSeasons.length > 0
@@ -321,7 +236,7 @@ export async function GET(request: Request) {
     const today = new Date();
     const yesterday = new Date(today);
     yesterday.setDate(yesterday.getDate() - 1);
-    const rangeSchedule = await fetchCollegeBasketballScheduleRange(yesterday, UPCOMING_DAYS, targetSeason);
+    const { games: rangeSchedule } = await fetchCbbDays(espnJson, yesterday, UPCOMING_DAYS, targetSeason);
     const currentSchedule = rangeSchedule.length > 0
       ? rangeSchedule
       : fullSchedule.filter(game => game.season === targetSeason);
@@ -341,6 +256,7 @@ export async function GET(request: Request) {
 
     const historicalOdds: Record<string, HistoricalOdds> = await getDocsMap<HistoricalOdds>(sport, 'oddsLocks');
     log(`Loaded ${Object.keys(historicalOdds).length} historical odds records`);
+    const storedOddsJson = new Map(Object.entries(historicalOdds).map(([id, odds]) => [id, JSON.stringify(odds)]));
 
     const isFirstRun = !existingState || !existingState.processedGameIds?.length;
     const processedCount = existingState?.processedGameIds?.length || 0;
@@ -391,37 +307,66 @@ export async function GET(request: Request) {
     // Get processed game IDs
     const processedGameIds = new Set<string>(existingState?.processedGameIds || []);
 
-    // Fetch games
-    let allGames: any[];
-    let completedGames: any[];
+    // Games graded by earlier runs
+    const coerceGameTime = (value: any) => {
+      if (!value) return value;
+      if (typeof value === 'string') return value;
+      if (typeof value === 'number') return new Date(value).toISOString();
+      if (typeof value === 'object' && typeof value._seconds === 'number') {
+        return new Date(value._seconds * 1000).toISOString();
+      }
+      return value;
+    };
 
-    if (isFirstRun) {
-      log('First run - fetching ALL completed CBB games from season start...');
-      completedGames = await fetchAllCompletedCollegeBasketballGames(log, targetSeason);
-      const scheduledGames = currentSchedule.filter(g => g.status !== 'final');
-      allGames = [...completedGames, ...scheduledGames];
-      log(`Found ${completedGames.length} completed games + ${scheduledGames.length} upcoming`);
-    } else {
-      log('Fetching CBB schedule...');
-      allGames = currentSchedule;
+    const existingResults = shouldReset
+      ? []
+      : (await getDocsList<any>(sport, 'results')).map(r => ({
+        ...r,
+        gameId: r.gameId || r.id,
+        gameTime: coerceGameTime(r.gameTime),
+      }));
+
+    const gradedIds = new Set<string>(existingResults.map((r: any) => String(r.gameId)));
+
+    // Fetch games
+    const allGames: CbbGame[] = currentSchedule;
+    let completedGames: CbbGame[];
+
+    // The first run, a reset, and a change in which games count all rate the whole season again, in order.
+    let rebuild = isFirstRun || existingState?.ratingsCoverage !== RATINGS_COVERAGE;
+    if (rebuild) {
+      const seasonStart = getSeasonStartDate(targetSeason).getTime();
+      const season = await fetchSeasonToDate(targetSeason);
+      const gradedThisSeason = existingResults.filter((r: any) => new Date(r.gameTime).getTime() >= seasonStart).map((r: any) => String(r.gameId));
+      const problem = rebuildProblem(season, gradedThisSeason);
+      if (problem && isFirstRun) throw new Error(`Season schedule incomplete (${problem}); keeping the last published predictions`);
+      if (problem) {
+        log(`Ratings rebuild postponed to the next run: ${problem}`);
+        rebuild = false;
+      } else {
+        completedGames = season.games.filter(g => g.status === 'final');
+        for (const team of latestTeams) {
+          if (team.id && !teamsMap.has(team.id)) teamsMap.set(team.id, { ...team, name: team.name || '', abbreviation: team.abbreviation || '' });
+        }
+        for (const team of teamsMap.values()) team.eloRating = 1500;
+        processedGameIds.clear();
+        log(`Rebuilding ratings from ${completedGames.length} finished games since ${new Date(seasonStart).toISOString().slice(0, 10)}`);
+      }
+    }
+    if (!rebuild) {
       const backfillStart = new Date();
       backfillStart.setDate(backfillStart.getDate() - backfillDays);
-      const backfillSchedule = await fetchCollegeBasketballScheduleRange(backfillStart, backfillDays + 1, targetSeason);
-      const backfillCompleted = backfillSchedule.filter(g => g.status === 'final');
-
-      completedGames = [...allGames.filter(g => g.status === 'final'), ...backfillCompleted];
-      const uniqueCompleted = Array.from(new Map(completedGames.map(g => [g.id, g])).values());
-      completedGames = uniqueCompleted;
-
-      log(`Found ${allGames.filter(g => g.status !== 'final').length} upcoming + ${completedGames.length} completed`);
+      const { games: backfill } = await fetchCbbDays(espnJson, backfillStart, backfillDays + 1, targetSeason);
+      completedGames = [...new Map([...allGames, ...backfill].filter(g => g.status === 'final').map(g => [g.id, g])).values()];
     }
+    log(`Found ${allGames.filter(g => g.status !== 'final').length} upcoming + ${completedGames!.length} completed`);
 
     // Process completed games: Predict FIRST, then update Elo (NBA pattern)
-    const sortedCompleted = completedGames
+    const sortedCompleted = completedGames!
       .filter(g => !processedGameIds.has(g.id))
       .sort((a, b) => new Date(a.gameTime).getTime() - new Date(b.gameTime).getTime());
 
-    log(`Processing ${sortedCompleted.length} new completed games for backtest and Elo...`);
+    log(`Processing ${sortedCompleted.length} completed games for Elo...`);
 
     // Backtest accumulators (carry forward from previous runs)
     let spreadWins = existingState?.backtestSummary?.spread?.wins || 0;
@@ -446,156 +391,161 @@ export async function GET(request: Request) {
       const homeElo = homeTeam.eloRating;
       const awayElo = awayTeam.eloRating;
 
-      // STEP 1: Make prediction BEFORE updating Elo
-      const { homeScore: predHome, awayScore: predAway } = predictScore(
-        homeElo, awayElo,
-        homeTeam.ppg || LEAGUE_AVG_PPG, homeTeam.ppgAllowed || LEAGUE_AVG_PPG,
-        awayTeam.ppg || LEAGUE_AVG_PPG, awayTeam.ppgAllowed || LEAGUE_AVG_PPG
-      );
-
-      const predictedSpread = calculateSpread(predHome, predAway);
-      const predictedTotal = predHome + predAway;
-      const adjustedHomeElo = homeElo + ELO_HOME_ADVANTAGE;
-      const homeWinProb = 1 / (1 + Math.pow(10, (awayElo - adjustedHomeElo) / WIN_PROB_ELO_DIVISOR));
-
-      // STEP 2: Compare prediction to actual outcome
-      const actualHomeScore = game.homeScore;
-      const actualAwayScore = game.awayScore;
-      const actualSpread = actualAwayScore - actualHomeScore;
-      const actualTotal = actualHomeScore + actualAwayScore;
-      const homeWon = actualHomeScore > actualAwayScore;
-
-      // Internal spread prediction results
-      const spreadPick = predictedSpread < 0 ? 'home' : 'away';
-      const mlPick = homeWinProb > 0.5 ? 'home' : 'away';
-
-      let spreadResult: 'win' | 'loss' | 'push';
-      if (spreadPick === 'home') {
-        spreadResult = actualSpread < predictedSpread ? 'win' : actualSpread > predictedSpread ? 'loss' : 'push';
-      } else {
-        spreadResult = actualSpread > predictedSpread ? 'win' : actualSpread < predictedSpread ? 'loss' : 'push';
-      }
-
-      const mlResult = (mlPick === 'home' && homeWon) || (mlPick === 'away' && !homeWon) ? 'win' : 'loss';
-
-      // O/U pick based on CBB average total (~144)
-      const ouPickActual: 'over' | 'under' = predictedTotal > 144 ? 'over' : 'under';
-      let ouResult: 'win' | 'loss' | 'push';
-      if (ouPickActual === 'over') {
-        ouResult = actualTotal > 144 ? 'win' : actualTotal < 144 ? 'loss' : 'push';
-      } else {
-        ouResult = actualTotal < 144 ? 'win' : actualTotal > 144 ? 'loss' : 'push';
-      }
-
-      // Update counters
-      if (spreadResult === 'win') spreadWins++;
-      else if (spreadResult === 'loss') spreadLosses++;
-      else spreadPushes++;
-      if (mlResult === 'win') mlWins++;
-      else mlLosses++;
-      if (ouResult === 'win') ouWins++;
-      else if (ouResult === 'loss') ouLosses++;
-      else ouPushes++;
-
-      // Get Vegas odds from historical storage
+      // Every result moves the ratings. Only games published with a line are graded, once each, so
+      // the record keeps meaning "games we forecast".
       const storedOdds = historicalOdds[game.id];
-      const vegasSpread = storedOdds?.vegasSpread;
-      const vegasTotal = storedOdds?.vegasTotal;
+      if (!gradedIds.has(game.id) && storedOdds?.vegasSpread !== undefined && storedOdds?.vegasTotal !== undefined) {
+        // STEP 1: Make prediction BEFORE updating Elo
+        const { homeScore: predHome, awayScore: predAway } = predictScore(
+          homeElo, awayElo,
+          homeTeam.ppg || LEAGUE_AVG_PPG, homeTeam.ppgAllowed || LEAGUE_AVG_PPG,
+          awayTeam.ppg || LEAGUE_AVG_PPG, awayTeam.ppgAllowed || LEAGUE_AVG_PPG
+        );
 
-      // Calculate ATS result vs Vegas (if available)
-      let atsResult: 'win' | 'loss' | 'push' | undefined;
-      if (vegasSpread !== undefined) {
-        const pickHome = predictedSpread < vegasSpread;
-        if (pickHome) {
-          atsResult = actualSpread < vegasSpread ? 'win' : actualSpread > vegasSpread ? 'loss' : 'push';
+        const predictedSpread = calculateSpread(predHome, predAway);
+        const predictedTotal = predHome + predAway;
+        const adjustedHomeElo = homeElo + ELO_HOME_ADVANTAGE;
+        const homeWinProb = 1 / (1 + Math.pow(10, (awayElo - adjustedHomeElo) / WIN_PROB_ELO_DIVISOR));
+
+        // STEP 2: Compare prediction to actual outcome
+        const actualHomeScore = game.homeScore;
+        const actualAwayScore = game.awayScore;
+        const actualSpread = actualAwayScore - actualHomeScore;
+        const actualTotal = actualHomeScore + actualAwayScore;
+        const homeWon = actualHomeScore > actualAwayScore;
+
+        // Internal spread prediction results
+        const spreadPick = predictedSpread < 0 ? 'home' : 'away';
+        const mlPick = homeWinProb > 0.5 ? 'home' : 'away';
+
+        let spreadResult: 'win' | 'loss' | 'push';
+        if (spreadPick === 'home') {
+          spreadResult = actualSpread < predictedSpread ? 'win' : actualSpread > predictedSpread ? 'loss' : 'push';
         } else {
-          atsResult = actualSpread > vegasSpread ? 'win' : actualSpread < vegasSpread ? 'loss' : 'push';
+          spreadResult = actualSpread > predictedSpread ? 'win' : actualSpread < predictedSpread ? 'loss' : 'push';
         }
-      }
 
-      // Calculate O/U result vs Vegas (if available)
-      let ouVegasResult: 'win' | 'loss' | 'push' | undefined;
-      if (vegasTotal !== undefined && vegasTotal > 0) {
-        const pickOver = predictedTotal > vegasTotal;
-        if (pickOver) {
-          ouVegasResult = actualTotal > vegasTotal ? 'win' : actualTotal < vegasTotal ? 'loss' : 'push';
+        const mlResult = (mlPick === 'home' && homeWon) || (mlPick === 'away' && !homeWon) ? 'win' : 'loss';
+
+        // O/U pick based on CBB average total (~144)
+        const ouPickActual: 'over' | 'under' = predictedTotal > 144 ? 'over' : 'under';
+        let ouResult: 'win' | 'loss' | 'push';
+        if (ouPickActual === 'over') {
+          ouResult = actualTotal > 144 ? 'win' : actualTotal < 144 ? 'loss' : 'push';
         } else {
-          ouVegasResult = actualTotal < vegasTotal ? 'win' : actualTotal > vegasTotal ? 'loss' : 'push';
+          ouResult = actualTotal < 144 ? 'win' : actualTotal > 144 ? 'loss' : 'push';
         }
+
+        // Update counters
+        if (spreadResult === 'win') spreadWins++;
+        else if (spreadResult === 'loss') spreadLosses++;
+        else spreadPushes++;
+        if (mlResult === 'win') mlWins++;
+        else mlLosses++;
+        if (ouResult === 'win') ouWins++;
+        else if (ouResult === 'loss') ouLosses++;
+        else ouPushes++;
+
+        // Get Vegas odds from historical storage
+        const vegasSpread = storedOdds?.vegasSpread;
+        const vegasTotal = storedOdds?.vegasTotal;
+
+        // Calculate ATS result vs Vegas (if available)
+        let atsResult: 'win' | 'loss' | 'push' | undefined;
+        if (vegasSpread !== undefined) {
+          const pickHome = predictedSpread < vegasSpread;
+          if (pickHome) {
+            atsResult = actualSpread < vegasSpread ? 'win' : actualSpread > vegasSpread ? 'loss' : 'push';
+          } else {
+            atsResult = actualSpread > vegasSpread ? 'win' : actualSpread < vegasSpread ? 'loss' : 'push';
+          }
+        }
+
+        // Calculate O/U result vs Vegas (if available)
+        let ouVegasResult: 'win' | 'loss' | 'push' | undefined;
+        if (vegasTotal !== undefined && vegasTotal > 0) {
+          const pickOver = predictedTotal > vegasTotal;
+          if (pickOver) {
+            ouVegasResult = actualTotal > vegasTotal ? 'win' : actualTotal < vegasTotal ? 'loss' : 'push';
+          } else {
+            ouVegasResult = actualTotal < vegasTotal ? 'win' : actualTotal > vegasTotal ? 'loss' : 'push';
+          }
+        }
+
+        const absVegasSpread = vegasSpread !== undefined ? Math.abs(vegasSpread) : 0;
+        const eloDiff = Math.abs(homeElo - awayElo);
+        const isLargeSpread = absVegasSpread >= 10;
+        const isSmallSpread = absVegasSpread > 0 && absVegasSpread <= 3;
+
+        // Calculate conviction for ALL games (not just those with Vegas spreads)
+        // The conviction logic is primarily based on Elo gaps and pick direction
+        const conviction = calculateConviction(homeTeam.abbreviation, awayTeam.abbreviation, homeElo, awayElo, predictedSpread, vegasSpread);
+
+        // Calculate ouConfidence and mlConfidence for backtest
+        const totalEdge = vegasTotal !== undefined ? Math.abs(predictedTotal - vegasTotal) : 0;
+        let ouConf: 'high' | 'medium' | 'low' = 'medium';
+        if (totalEdge >= 7) ouConf = 'high'; // raised 5->7: CBB totals edge validated OOS at >=7 (68.6%, z=2.7)
+        else if (totalEdge >= 3) ouConf = 'medium';
+        else ouConf = 'low';
+
+        const mlEdge = Math.abs(homeWinProb - 0.5) * 100;
+        let mlConf: 'high' | 'medium' | 'low' = 'medium';
+        if (mlEdge >= 15) mlConf = 'high';
+        else if (mlEdge >= 7) mlConf = 'medium';
+        else mlConf = 'low';
+
+        // Build backtest result object
+        newBacktestResults.push({
+          gameId: game.id,
+          gameTime: game.gameTime || '',
+          homeTeam: homeTeam.abbreviation,
+          awayTeam: awayTeam.abbreviation,
+          homeTeamId: homeTeam.id,
+          awayTeamId: awayTeam.id,
+          homeElo,
+          awayElo,
+          predictedHomeScore: predHome,
+          predictedAwayScore: predAway,
+          predictedSpread: Math.round(predictedSpread * 2) / 2,
+          predictedTotal: Math.round(predictedTotal * 2) / 2,
+          homeWinProb: Math.round(homeWinProb * 100) / 100,
+          actualHomeScore,
+          actualAwayScore,
+          actualSpread,
+          actualTotal,
+          homeWon,
+          spreadPick,
+          spreadResult,
+          mlPick,
+          mlResult,
+          ouPick: ouPickActual,
+          ouResult,
+          vegasSpread,
+          vegasTotal,
+          atsResult,
+          modelVersion: LEGACY_MODEL_VERSION,
+          ouVegasResult,
+          isLargeSpread,
+          isSmallSpread,
+          eloDiff: Math.round(eloDiff),
+          atsConfidence: conviction.level,
+          mlConfidence: mlConf,
+          ouConfidence: ouConf,
+          conviction: {
+            level: conviction.level,
+            isHighConviction: conviction.isHighConviction,
+            expectedWinPct: conviction.expectedWinPct,
+          },
+        });
+
       }
-
-      const absVegasSpread = vegasSpread !== undefined ? Math.abs(vegasSpread) : 0;
-      const eloDiff = Math.abs(homeElo - awayElo);
-      const isLargeSpread = absVegasSpread >= 10;
-      const isSmallSpread = absVegasSpread > 0 && absVegasSpread <= 3;
-
-      // Calculate conviction for ALL games (not just those with Vegas spreads)
-      // The conviction logic is primarily based on Elo gaps and pick direction
-      const conviction = calculateConviction(homeTeam.abbreviation, awayTeam.abbreviation, homeElo, awayElo, predictedSpread, vegasSpread);
-
-      // Calculate ouConfidence and mlConfidence for backtest
-      const totalEdge = vegasTotal !== undefined ? Math.abs(predictedTotal - vegasTotal) : 0;
-      let ouConf: 'high' | 'medium' | 'low' = 'medium';
-      if (totalEdge >= 7) ouConf = 'high'; // raised 5->7: CBB totals edge validated OOS at >=7 (68.6%, z=2.7)
-      else if (totalEdge >= 3) ouConf = 'medium';
-      else ouConf = 'low';
-
-      const mlEdge = Math.abs(homeWinProb - 0.5) * 100;
-      let mlConf: 'high' | 'medium' | 'low' = 'medium';
-      if (mlEdge >= 15) mlConf = 'high';
-      else if (mlEdge >= 7) mlConf = 'medium';
-      else mlConf = 'low';
-
-      // Build backtest result object
-      newBacktestResults.push({
-        gameId: game.id,
-        gameTime: game.gameTime || '',
-        homeTeam: homeTeam.abbreviation,
-        awayTeam: awayTeam.abbreviation,
-        homeTeamId: homeTeam.id,
-        awayTeamId: awayTeam.id,
-        homeElo,
-        awayElo,
-        predictedHomeScore: predHome,
-        predictedAwayScore: predAway,
-        predictedSpread: Math.round(predictedSpread * 2) / 2,
-        predictedTotal: Math.round(predictedTotal * 2) / 2,
-        homeWinProb: Math.round(homeWinProb * 100) / 100,
-        actualHomeScore,
-        actualAwayScore,
-        actualSpread,
-        actualTotal,
-        homeWon,
-        spreadPick,
-        spreadResult,
-        mlPick,
-        mlResult,
-        ouPick: ouPickActual,
-        ouResult,
-        vegasSpread,
-        vegasTotal,
-        atsResult,
-        modelVersion: LEGACY_MODEL_VERSION,
-        ouVegasResult,
-        isLargeSpread,
-        isSmallSpread,
-        eloDiff: Math.round(eloDiff),
-        atsConfidence: conviction.level,
-        mlConfidence: mlConf,
-        ouConfidence: ouConf,
-        conviction: {
-          level: conviction.level,
-          isHighConviction: conviction.isHighConviction,
-          expectedWinPct: conviction.expectedWinPct,
-        },
-      });
 
       // STEP 3: NOW update Elo for next game
       const { homeNewElo, awayNewElo } = updateEloAfterGame(
         { id: game.homeTeamId, eloRating: homeElo } as Team,
         { id: game.awayTeamId, eloRating: awayElo } as Team,
-        actualHomeScore,
-        actualAwayScore
+        game.homeScore,
+        game.awayScore
       );
       homeTeam.eloRating = homeNewElo;
       awayTeam.eloRating = awayNewElo;
@@ -603,26 +553,7 @@ export async function GET(request: Request) {
       processedGameIds.add(game.id);
     }
 
-    log(`Processed ${sortedCompleted.length} new games. Spread: ${spreadWins}-${spreadLosses}`);
-
-    // Merge with existing backtest results
-    const coerceGameTime = (value: any) => {
-      if (!value) return value;
-      if (typeof value === 'string') return value;
-      if (typeof value === 'number') return new Date(value).toISOString();
-      if (typeof value === 'object' && typeof value._seconds === 'number') {
-        return new Date(value._seconds * 1000).toISOString();
-      }
-      return value;
-    };
-
-    const existingResults = shouldReset
-      ? []
-      : (await getDocsList<any>(sport, 'results')).map(r => ({
-        ...r,
-        gameId: r.gameId || r.id,
-        gameTime: coerceGameTime(r.gameTime),
-      }));
+    log(`Rated ${sortedCompleted.length} games, graded ${newBacktestResults.length}. Spread: ${spreadWins}-${spreadLosses}`);
 
     // Enrich existing results with latest Vegas odds
     const enrichedExistingResults = existingResults.map((r: any) => {
@@ -689,6 +620,17 @@ export async function GET(request: Request) {
     const gamesWithPredictions = [];
     let oddsFetched = 0;
 
+    // Pregame lines, soonest games first, a few at a time. Never after the start: ESPN then returns the live line.
+    const espnLines = new Map<string, Awaited<ReturnType<typeof fetchESPNCollegeBasketballOdds>>>();
+    const needLine = allGames
+      .filter(g => g.status === 'scheduled' && new Date(g.gameTime).getTime() > Date.now() && !historicalOdds[g.id]?.lockedAt
+        && teamsMap.has(g.homeTeamId) && teamsMap.has(g.awayTeamId))
+      .sort((a, b) => new Date(a.gameTime).getTime() - new Date(b.gameTime).getTime());
+    const linesSkipped = await pool(needLine, 10, async game => {
+      espnLines.set(game.id, await fetchESPNCollegeBasketballOdds(game.id));
+    }, Date.now() + ODDS_BUDGET_MS);
+    if (linesSkipped) log(`Ran out of time for ${linesSkipped} lines; the latest games keep their stored ones`);
+
     for (const game of allGames) {
       if (!game.id || !game.homeTeamId || !game.awayTeamId) continue;
       const homeTeam = teamsMap.get(game.homeTeamId);
@@ -715,11 +657,8 @@ export async function GET(request: Request) {
       } else if (oddsAreLocked) {
         vegasSpread = existingOdds.vegasSpread;
         vegasTotal = existingOdds.vegasTotal;
-      } else if (hoursUntilGame > 0 || game.status === 'final') {
-        // Never while in progress: ESPN then returns the live line, not a pregame one.
-        // Try to fetch ESPN odds for ALL games (upcoming and completed)
-        // ESPN may still have odds cached for recently completed games
-        const espnOdds = await fetchESPNCollegeBasketballOdds(game.id);
+      } else {
+        const espnOdds = espnLines.get(game.id);
         if (espnOdds && (espnOdds.homeSpread !== undefined || espnOdds.total !== undefined)) {
           vegasSpread = espnOdds.homeSpread;
           vegasTotal = espnOdds.total;
@@ -752,6 +691,10 @@ export async function GET(request: Request) {
             };
           }
           existingOdds = historicalOdds[game.id];
+        } else {
+          // One failed request must not drop a game that already has a line.
+          vegasSpread = existingOdds?.vegasSpread;
+          vegasTotal = existingOdds?.vegasTotal;
         }
       }
 
@@ -1015,7 +958,7 @@ export async function GET(request: Request) {
     const legacySummary = blobData.backtest.summary;
     const v2 = publishV2('cbb', { games: gamesWithPredictions, results: allBacktestResults as any[], odds: historicalOdds });
     const published = { ...blobData, games: v2.games,
-      backtest: { summary: v2.summary, highConvictionSummary: v2.highConvictionSummary, record: v2.record, results: v2.results } };
+      backtest: { summary: v2.summary, highConvictionSummary: v2.highConvictionSummary, record: v2.record, results: v2.results.slice(0, MAX_PUBLISHED_RESULTS) } };
     log(`Forecast v2 record: ${JSON.stringify(v2.record)}`);
 
     const blob = await put('cbb-prediction-data.json', JSON.stringify(published), {
@@ -1040,7 +983,8 @@ export async function GET(request: Request) {
       },
     }));
 
-    const gameDocs = allGames.map(game => ({
+    const publishedIds = new Set(v2.games.map((entry: any) => entry.game.id));
+    const gameDocs = allGames.filter(game => publishedIds.has(game.id)).map(game => ({
       id: game.id,
       data: {
         ...game,
@@ -1060,7 +1004,9 @@ export async function GET(request: Request) {
       },
     }));
 
-    const resultDocs = allBacktestResults.map((result: any) => ({
+    // A full season is thousands of rows, so only write the ones this run changed.
+    const storedResultsJson = new Map(existingResults.map((r: any) => [r.gameId, JSON.stringify(r)]));
+    const resultDocs = allBacktestResults.filter((r: any) => storedResultsJson.get(r.gameId) !== JSON.stringify(r)).map((result: any) => ({
       id: result.gameId,
       data: {
         ...result,
@@ -1069,7 +1015,7 @@ export async function GET(request: Request) {
       },
     }));
 
-    const oddsDocs = Object.entries(historicalOdds).map(([gameId, odds]) => ({
+    const oddsDocs = Object.entries(historicalOdds).filter(([id, odds]) => storedOddsJson.get(id) !== JSON.stringify(odds)).map(([gameId, odds]) => ({
       id: gameId,
       data: {
         ...odds,
@@ -1095,6 +1041,10 @@ export async function GET(request: Request) {
     await saveDocsBatch(sport, 'results', resultDocs);
     await saveDocsBatch(sport, 'oddsLocks', oddsDocs);
 
+    // Last, so a run that dies while saving rebuilds again instead of keeping half-saved ratings.
+    if (rebuild) await setSportState(sport, { ratingsCoverage: RATINGS_COVERAGE });
+
+    log(`Saved ${resultDocs.length} results and ${oddsDocs.length} odds records`);
     log('=== CBB Sync Complete ===');
 
     return NextResponse.json({

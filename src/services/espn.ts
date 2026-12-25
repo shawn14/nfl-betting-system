@@ -51,11 +51,11 @@ interface ESPNResponse {
  * Retries twice with backoff and surfaces a clear error naming the status and content type.
  * Never add a spoofed browser User-Agent here: ESPN's edge 403s those; the default works.
  */
-export async function fetchEspnJson<T = any>(url: string, retries = 2): Promise<T> {
+export async function fetchEspnJson<T = any>(url: string, retries = 2, timeoutMs?: number): Promise<T> {
   let lastError: unknown;
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
-      const response = await fetch(url);
+      const response = await fetch(url, timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : undefined);
       const contentType = response.headers.get('content-type') || '';
       if (!response.ok || !contentType.includes('json')) {
         throw new Error(`ESPN ${response.status} ${contentType.split(';')[0] || 'no content-type'}: ${url}`);
@@ -507,7 +507,7 @@ export async function fetchCollegeBasketballTeams(): Promise<any[]> {
 export async function fetchESPNCollegeBasketballOdds(eventId: string): Promise<{ homeSpread?: number; total?: number; homeML?: number; awayML?: number } | null> {
   try {
     const url = `https://sports.core.api.espn.com/v2/sports/basketball/leagues/mens-college-basketball/events/${eventId}/competitions/${eventId}/odds`;
-    const data = await fetchEspnJson(url, 1);
+    const data = await fetchEspnJson(url, 1, 8_000);
     const oddsItem = data.items?.[0];
     if (!oddsItem) return null;
 
