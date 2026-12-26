@@ -7,8 +7,8 @@ import { evaluateGame, type GameEv, type PredictionLike } from '@/lib/ev-model';
  * Live EV board: every upcoming game with a price, evaluated by the EV rule.
  *
  * Request budget: one ESPN core-odds call per upcoming game (games inside the next 8 days only),
- * each cached for 10 minutes by the Next data cache, so a busy page costs the same as an idle
- * one. Predictions come from the sport blobs the crons already write (single writer, many readers).
+ * and the page shares one result for 5 minutes (`freshCache`), so a busy page costs little more than
+ * an idle one. Predictions come from the sport blobs the crons already write (single writer, many readers).
  */
 const SPORTS: { sport: string; blob: string; label: string }[] = [
   { sport: 'nfl', blob: 'prediction-matrix-data.json', label: 'NFL' },
@@ -17,6 +17,7 @@ const SPORTS: { sport: string; blob: string; label: string }[] = [
   { sport: 'nhl', blob: 'nhl-prediction-data.json', label: 'NHL' },
   { sport: 'cbb', blob: 'cbb-prediction-data.json', label: 'CBB' },
 ];
+const PRICE_TIMEOUT_MS = 5_000;   // a visitor may be waiting on this
 const HORIZON_MS = 8 * 24 * 3600 * 1000;
 // College can have hundreds of priced games in the window, and the rule gives its forecast no weight: show the next ones.
 const MAX_GAMES: Record<string, number> = { cbb: 40 };
@@ -39,7 +40,8 @@ export interface BoardRow {
 
 async function pricesFor(sport: string, id: string) {
   try {
-    const res = await fetch(espnOddsUrl(sport, id), { next: { revalidate: 600 } });
+    // Not espnFetch: its pause after timeouts is shared with the syncs, and a page visit must not trigger it.
+    const res = await fetch(espnOddsUrl(sport, id), { cache: 'no-store', signal: AbortSignal.timeout(PRICE_TIMEOUT_MS) });
     if (!res.ok || !(res.headers.get('content-type') || '').includes('json')) return null;
     const json = await res.json();
     return parseEspnPrices(json.items?.[0]);
@@ -51,7 +53,7 @@ async function pricesFor(sport: string, id: string) {
 export async function buildEvBoard(): Promise<{ rows: BoardRow[]; builtAt: string }> {
   const now = Date.now();
   const perSport = await Promise.all(SPORTS.map(async ({ sport, blob, label }) => {
-    const data = await fetchBlobData<{ games?: BlobGame[] }>(blob);
+    const data = await fetchBlobData<{ games?: BlobGame[] }>(blob, { fresh: true });
     const upcoming = (data?.games || []).filter(g => {
       const t = new Date(g.game.gameTime).getTime();
       return g.game.status !== 'final' && t > now && t - now < HORIZON_MS;

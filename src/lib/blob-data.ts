@@ -11,13 +11,16 @@ import { head } from '@vercel/blob';
  * - 'cbb-prediction-data.json' (CBB)
  */
 export async function fetchBlobData<T = Record<string, unknown>>(
-  blobName: string
+  blobName: string,
+  { fresh = false }: { fresh?: boolean } = {}   // true: read the file now, no cached copy
 ): Promise<T | null> {
   try {
     const blobMetadata = await head(blobName);
-    const response = await fetch(blobMetadata.url, {
-      next: { revalidate: 1800 }, // 30 minutes — matches cron cadence
-    });
+    const response = fresh
+      ? await fetch(`${blobMetadata.url}?t=${Date.now()}`, { cache: 'no-store' })
+      : await fetch(blobMetadata.url, {
+          next: { revalidate: 1800 }, // 30 minutes — matches cron cadence
+        });
     if (!response.ok) return null;
     return response.json() as Promise<T>;
   } catch {
