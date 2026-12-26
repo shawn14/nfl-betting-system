@@ -53,7 +53,7 @@ async function pricesFor(sport: string, id: string) {
 export async function buildEvBoard(): Promise<{ rows: BoardRow[]; builtAt: string }> {
   const now = Date.now();
   const perSport = await Promise.all(SPORTS.map(async ({ sport, blob, label }) => {
-    const data = await fetchBlobData<{ games?: BlobGame[] }>(blob, { fresh: true });
+    const data = await fetchBlobData<{ games?: BlobGame[] }>(blob);
     const upcoming = (data?.games || []).filter(g => {
       const t = new Date(g.game.gameTime).getTime();
       return g.game.status !== 'final' && t > now && t - now < HORIZON_MS;

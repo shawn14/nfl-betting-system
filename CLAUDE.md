@@ -34,9 +34,14 @@ Evidence: [report](docs/reports/2026-10-15-edge-audit/edge-audit.html), [indepen
 - Price flags are graded only by `src/lib/line-shop-ledger.ts`: the sharp price must be seen again after the flag and within 90 minutes of the start. `closeFair` alone is not a close, because the recorder fills it on the run that makes the flag. `npm run test:ledger`; shown on `/ev`.
 - `npm run test:research` needs Node 24 (production's version). On Node 22 the last digit of `Math.pow` differs.
 
-## Current prices on `/ev` — 2026-12-26
+## Current prices on every page — 2026-12-26
 
-`revalidate` does not limit how old a page can be: Next serves the expired copy once more and refreshes behind it, for pages and for `fetch` alike. On 2026-12-26 the first visitor to `/ev` got a copy 6.3 hours old. `/ev` is now `force-dynamic` and shares one result per 5-minute window through `src/lib/fresh-cache.ts`; anything it reads that changes must be `cache: 'no-store'`. Proof on the real production server, no network: `npm run build && npm run test:ev`. Other pages with `revalidate` (`/props`, and pages using `fetchBlobData` without `fresh`) still have the old behaviour.
+`revalidate` does not limit how old a page can be: Next serves the expired copy once more and refreshes behind it, for pages and for `fetch` alike. On 2026-12-26 the first visitor to `/ev` got a copy 6.3 hours old. Rules now:
+
+- A page that shows prices, forecasts or records is `force-dynamic` and shares one result per 5-minute window through `src/lib/fresh-cache.ts` (`freshBlob` in `src/lib/blob-data.ts` for part of a prediction file). Never use `revalidate` or bare `unstable_cache` for them. Anything read inside that changes must be `cache: 'no-store'`; only dated snapshots may be cached.
+- `/terminal` reads its sources uncached, because its export must match the source hashes the page showed.
+- `/props` uses only games that have not started, from snapshots of the last 2 days. Kalshi rows are matched by player name alone, so lines of started or finished games (back to September until 2026-12-26) were priced against live markets and showed false edges.
+- Proof on the real production server, no network: `npm run build && npm run test:fresh`.
 
 ## Prospective measurement — production release, collection off, 2026-10-16
 
@@ -296,9 +301,9 @@ Two crons record the raw material for the Kalshi prop strategy; nothing here tra
   Budget: 1 credit per market per event (20/fetch, ~320 per full sweep); daily cap 8,000, monthly floor 20,000 remaining.
   `?force=1` fetches every upcoming event regardless of cadence (one full sweep, for verification). Key =
   `NEXT_PUBLIC_ODDS_API_KEY` (trim it — the stored value has whitespace).
-- **Page:** `/props` (public, server-rendered, revalidates every 5 min) — `src/lib/props-fair.ts` is a TypeScript port of the
+- **Page:** `/props` (public, server-rendered, shared for 5 min) — `src/lib/props-fair.ts` is a TypeScript port of the
   Python matcher/edge (same rules, same fixtures); `src/lib/props-data.ts` loads `kalshi-props/latest.json.gz` and the latest
-  `odds-props` snapshot per event from Blob and builds the per-series summary + top-40 rungs.
+  `odds-props` snapshot per upcoming game from Blob and builds the per-series summary + top-40 rungs.
 - Readers: `~/projects/kalshi-mm-v14/tools/props_watch/` (fair value from de-vigged books, rung matching, fee-adjusted
   edge, convergence report, paper sheet). Frozen paper rule lives there, not here.
 
@@ -315,7 +320,7 @@ The model's picks are frozen; the EV layer sits on top and asks: at the price on
 - `src/lib/ev-model.ts` — `EV_RULE_VERSION = 2026-09-26-ev2` (ev2 = market-lab sigmas; ev1 = first ledger run), `MODEL_WEIGHT` per sport × market, `MIN_EV` 2%,
   `MAX_EDGE` 10 pts from market, stake = quarter Kelly capped at 2%. Only NFL totals have weight (0.45); every other
   market defers to the price and is never flagged. Change weights only by bumping `EV_RULE_VERSION` after a ledger run.
-- `/ev` page (`src/app/ev/page.tsx`, `src/lib/ev-board.ts`): live board (one ESPN call per upcoming game, 10-min cache),
+- `/ev` page (`src/app/ev/page.tsx`, `src/lib/ev-board.ts`): live board (one ESPN call per upcoming game, 5-min shared copy),
   record at real prices, gate table. Reads the last ledger run from `src/data/ev-ledger.json` (bundled at build).
 - `npm run ev-ledger` — pulls graded rows from the NFL/WNBA blobs, backfills open/close prices into
   `data/price-history/<sport>.json` (append-only cache, commit it), writes `docs/reports/<date>-ev-ledger.json` and
@@ -346,7 +351,7 @@ The market is the forecaster; the edge is a book whose price is out of line with
   and the shared 20k monthly floor. Writes `odds-board/latest.json` (board), `odds-board/ledger.json` (every flag with the
   price shown + the sharp fair of the same side/line on the last run before the game = closing line value),
   `odds-board/state.json`, raw `odds-board/snap/<day>/<HHMM>-<sport>.json.gz`. `?force=1` needs `CRON_SECRET`.
-- `/ev` shows it first ("Best prices vs the sharp line"), read via `src/lib/odds-board.ts` (5-min data cache).
+- `/ev` shows it first ("Best prices vs the sharp line"), read via `src/lib/odds-board.ts` (5-min shared copy).
 - The Odds API key is Production-only in Vercel: previews cannot run the cron; proof of the live feed is the first prod run.
 - `npm run line-shop-proof` — replays the rule on the props recorder's stored multi-book snapshots (real data, no credits)
   and grades every flag by CLV at the last pre-kickoff snapshot; writes `src/data/line-shop-proof.json` for the page.

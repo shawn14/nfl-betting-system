@@ -1,7 +1,10 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { StrongFavoriteNote } from '@/components/FairPrice';
-import { fetchBlobData, type NFLData, type GameWithPrediction } from '@/lib/blob-data';
+import { freshBlob, type NFLData, type GameWithPrediction } from '@/lib/blob-data';
+
+// Current for every visitor, including the first after a quiet spell: see fresh-cache.ts.
+export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
   title: 'NFL Predictions Today - Spread, Moneyline & Over/Under Picks',
@@ -218,7 +221,7 @@ function GameCard({ gp }: { gp: GameWithPrediction }) {
 }
 
 export default async function NFLPredictionsPage() {
-  const data = await fetchBlobData<NFLData>('prediction-matrix-data.json');
+  const data = await freshBlob('prediction-matrix-data.json', 'nfl-page', (d: NFLData) => ({ games: d.games, generated: d.generated }));
   const games = data?.games || [];
   const generated = data?.generated;
 

@@ -1,4 +1,4 @@
-import { fetchBlobData } from '@/lib/blob-data';
+import { freshBlob } from '@/lib/blob-data';
 import type { HeadToHead, V2Record } from '@/lib/forecast-v2-blob';
 
 const BLOBS = { nfl: 'prediction-matrix-data.json', nba: 'nba-prediction-data.json', nhl: 'nhl-prediction-data.json', cbb: 'cbb-prediction-data.json', wnba: 'wnba-prediction-data.json' } as const;
@@ -9,8 +9,7 @@ const side = (t: HeadToHead['current']) => `${t.wins}–${t.losses} (${t.winPct.
 export default async function WinnerRecord({ sport }: { sport?: Sport }) {
   const sports = sport ? [sport] : (Object.keys(BLOBS) as Sport[]);
   const rows = (await Promise.all(sports.map(async s => {
-    const data = await fetchBlobData<{ backtest?: { record?: V2Record } }>(BLOBS[s]);
-    const r = data?.backtest?.record;
+    const r = await freshBlob(BLOBS[s], 'winner-record', (d: { backtest?: { record?: V2Record } }) => d.backtest?.record ?? null);
     return r ? [{ s, kind: 'Saved before the game', h: r.live }, { s, kind: 'Replayed from pregame lines', h: r.replay }] : [];
   }))).flat().filter(x => x.h.games > 0);
   return <section className="space-y-3">
