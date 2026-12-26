@@ -34,6 +34,10 @@ Evidence: [report](docs/reports/2026-10-15-edge-audit/edge-audit.html), [indepen
 - Price flags are graded only by `src/lib/line-shop-ledger.ts`: the sharp price must be seen again after the flag and within 90 minutes of the start. `closeFair` alone is not a close, because the recorder fills it on the run that makes the flag. `npm run test:ledger`; shown on `/ev`.
 - `npm run test:research` needs Node 24 (production's version). On Node 22 the last digit of `Math.pow` differs.
 
+## Current prices on `/ev` — 2026-12-26
+
+`revalidate` does not limit how old a page can be: Next serves the expired copy once more and refreshes behind it, for pages and for `fetch` alike. On 2026-12-26 the first visitor to `/ev` got a copy 6.3 hours old. `/ev` is now `force-dynamic` and shares one result per 5-minute window through `src/lib/fresh-cache.ts`; anything it reads that changes must be `cache: 'no-store'`. Proof on the real production server, no network: `npm run build && npm run test:ev`. Other pages with `revalidate` (`/props`, and pages using `fetchBlobData` without `fresh`) still have the old behaviour.
+
 ## Prospective measurement — production release, collection off, 2026-10-16
 
 Canonical contract/proof/release path: [docs/measurement/README.md](docs/measurement/README.md). Only immutable pregame records in `predictionMeasurementsV1` can support forward claims; legacy results and `modelVersion` alone cannot. Model/weights/thresholds stay frozen. `FEATURE_MEASUREMENT_ENABLED` defaults off. New collector is free-source only; shopping reuses existing paid payloads after the existing state/output checkpoint. Never trigger paid crons as a test.

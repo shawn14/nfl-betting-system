@@ -20,6 +20,7 @@
     "test:forecast": "node --no-warnings scripts/forecast-v2/prove.mjs",
     "forecast-seed": "node --no-warnings scripts/forecast-v2/seed.mjs",
     "test:ledger": "node --no-warnings scripts/line-shop-ledger-proof.mjs",
+    "test:ev": "node --no-warnings scripts/ev-freshness/prove.mjs",
     "test:espn": "node --no-warnings scripts/espn-timeouts/prove.mjs",
     "test:cbb": "node --no-warnings scripts/cbb-ratings/prove.mjs",
     "test:odds:identity": "node --no-warnings scripts/odds-identity/prove.mjs",

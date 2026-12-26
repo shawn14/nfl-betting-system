@@ -1,22 +1,36 @@
 import Link from 'next/link';
 import { buildEvBoard } from '@/lib/ev-board';
 import { loadBoard, loadLedger, loadPropFlags } from '@/lib/odds-board';
+import { freshCache } from '@/lib/fresh-cache';
 import { gradeFlags } from '@/lib/line-shop-ledger';
 import { EV_RULE_VERSION } from '@/lib/ev-model';
 import { LINE_SHOP_VERSION } from '@/lib/line-shop';
 import { fairAmerican } from '@/lib/fair-value';
-export const revalidate=300;
+// Prices must be current for every visitor, including the first after a quiet spell: see fresh-cache.ts.
+export const dynamic='force-dynamic';
 export const metadata={title:'Prediction Matrix — current price comparisons',description:'Experimental model prices and independent sportsbook price shopping. Prospective results are measured separately.'};
 const am=(n:number)=>Number.isFinite(n)?`${n>0?'+':''}${Math.round(n)}`:'—';
 const pct=(n:number)=>Number.isFinite(n)?`${(n*100).toFixed(1)}%`:'—';
-export default async function EvPage() {
+async function loadPage() {
   const [model,board,props,ledger]=await Promise.all([buildEvBoard(),loadBoard(),loadPropFlags(),loadLedger()]);
   const now=Date.now();
   const entries=ledger?.entries??[], groups:[string,typeof entries][]=[['All',entries],...[...new Set(entries.map(e=>e.sport))].map((s):[string,typeof entries]=>[s.toUpperCase(),entries.filter(e=>e.sport===s)])];
   const past=groups.map(([label,rows])=>({label,r:gradeFlags(rows,now)})).filter(x=>x.r.flagged>0);
+  // Only what the page shows: the whole board and ledger could outgrow the cache's 2 MB limit.
+  const flags=Object.values(board?.sports??{}).flatMap(s=>s.events.flatMap(e=>e.markets.flatMap(m=>m.flags.map(f=>
+    ({fetchedAt:s.fetchedAt,e:{sport:e.sport,home:e.home,away:e.away,commence:e.commence},m:{id:m.id},f})))));
+  return {model,flags,props,past};
+}
+/** The shared copy can be up to 5 minutes old: drop games that have started since, and prices that have aged out. */
+function stillUpcoming({model,flags,props,past}:Awaited<ReturnType<typeof loadPage>>, now=Date.now()) {
+  return {now,past,
+    model:{rows:model.rows.filter(r=>Date.parse(r.gameTime)>now)},
+    props:{flags:props.flags.filter(x=>Date.parse(x.commence)>now)},
+    flags:flags.filter(x=>Date.parse(x.fetchedAt)>=now-40*60e3&&Date.parse(x.e.commence)>now)};
+}
+export default async function EvPage() {
+  const {now,past,model,props,flags}=stillUpcoming(await freshCache('ev-page',300,loadPage));
   const pastReturn=(sport:string)=>{const r=past.find(x=>x.label===sport.toUpperCase())?.r;return r?.lo==null?'—':`${pct(r.atClose!)} (${pct(r.lo)} to ${pct(r.hi!)})`;};
-  const flags=Object.values(board?.sports??{}).flatMap(s=>Date.parse(s.fetchedAt)<now-40*60e3?[]:s.events)
-    .filter(e=>Date.parse(e.commence)>now).flatMap(e=>e.markets.flatMap(m=>m.flags.map(f=>({e,m,f}))));
   return <div className="w-full space-y-7">
     <header className="space-y-2"><h1 className="text-2xl font-semibold">Current price comparisons</h1>
       <p className="text-sm text-gray-600">Experimental estimates. No edge or executable profit has been demonstrated.</p>

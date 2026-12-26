@@ -3,8 +3,8 @@ import { shop, propMarkets, type OddsApiEvent, type ShopResult, type SideShop } 
 
 /**
  * Reader side of the line-shop board. The cron (api/cron/odds-board-record) is the only writer;
- * pages read these two Blob files through the Next data cache (5 min), so traffic never reaches
- * The Odds API.
+ * pages only read these Blob files, so traffic never reaches The Odds API. Reads here are uncached on
+ * purpose: the page caches its result for 5 minutes with `freshCache`.
  */
 const BLOB = 'https://0luulmjdaimldet9.public.blob.vercel-storage.com/odds-board';
 
@@ -23,7 +23,7 @@ export interface Ledger { updated: string; entries: LedgerEntry[] }
 
 async function get<T>(file: string): Promise<T | null> {
   try {
-    const r = await fetch(`${BLOB}/${file}`, { next: { revalidate: 300 } });
+    const r = await fetch(`${BLOB}/${file}?t=${Date.now()}`, { cache: 'no-store' });
     return r.ok ? ((await r.json()) as T) : null;
   } catch {
     return null;
@@ -49,7 +49,7 @@ export interface PropFlag { eventId: string; matchup: string; commence: string; 
  */
 export async function loadPropFlags(now = Date.now()): Promise<{ flags: PropFlag[]; games: number; updated: string | null }> {
   try {
-    const idx = await (await fetch(`${PROPS}/index.json`, { next: { revalidate: 300 } })).json();
+    const idx = await (await fetch(`${PROPS}/index.json?t=${Date.now()}`, { cache: 'no-store' })).json();
     const latest = new Map<string, string>();
     for (const s of (idx.snapshots || []) as { path: string }[]) {
       const m = s.path.match(/-([0-9a-f]{32})\.json\.gz$/);
@@ -59,6 +59,7 @@ export async function loadPropFlags(now = Date.now()): Promise<{ flags: PropFlag
     const recent = [...latest.values()].sort().slice(-20);
     const payloads = await Promise.all(recent.map(async p => {
       try {
+        // A saved snapshot never changes, so an old cached copy of it is still right.
         const r = await fetch(`${PROPS.replace(/\/odds-props$/, '')}/${p}`, { next: { revalidate: 300 } });
         return r.ok ? JSON.parse(gunzipSync(Buffer.from(await r.arrayBuffer())).toString('utf8')) : null;
       } catch { return null; }
