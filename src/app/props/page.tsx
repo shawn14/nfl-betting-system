@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { freshCache } from '@/lib/fresh-cache';
 import { buildPropsReport } from '@/lib/props-data';
 import { RULE, SERIES_LABEL } from '@/lib/props-fair';
 
@@ -6,7 +7,8 @@ export const metadata: Metadata = {
   title: 'NFL Props Watch - Kalshi prop ladders vs sportsbook fair value',
   description: 'Every open NFL player-prop rung on Kalshi priced against the de-vigged consensus of US sportsbooks, with fee-adjusted edge. Read-only research view, refreshed every five minutes.',
 };
-export const revalidate = 300;
+// Current for every visitor, including the first after a quiet spell: see fresh-cache.ts.
+export const dynamic = 'force-dynamic';
 
 const pct = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `${Math.round(v * 100)}¢`);
 const c = (v: number | null | undefined, sign = true) => (v === null || v === undefined ? '—' : `${sign && v > 0 ? '+' : ''}${v.toFixed(1)}¢`);
@@ -16,7 +18,7 @@ const seriesOf = (ticker: string) => ticker.split('-')[0];
 const playerTitle = (p: string) => p.replace(/\b\w/g, ch => ch.toUpperCase());
 
 export default async function PropsPage() {
-  const r = await buildPropsReport();
+  const r = await freshCache('props-page', 300, buildPropsReport);
   const oddsTs = r.games.map(g => g.snapshotTs).filter(Boolean).sort();
   return (
     <div className="space-y-6">

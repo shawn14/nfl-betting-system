@@ -3,15 +3,16 @@ import { gunzipSync } from 'zlib';
 import { computeEdges, extractLines, fairRungs, rowsFromSnapshot, RULE, SERIES_LABEL, type RungEdge } from '@/lib/props-fair';
 
 const BLOB = 'https://0luulmjdaimldet9.public.blob.vercel-storage.com';
-const REVALIDATE = 300; // matches the 5-min Kalshi cadence
+const DAY_MS = 24 * 3600 * 1000;
 
-async function getGz(path: string): Promise<any> {
-  const res = await fetch(`${BLOB}/${path}`, { next: { revalidate: REVALIDATE } });
+/** `saved`: a dated snapshot, which never changes, so a cached copy is right. Everything else is read now; the page caches the report. */
+async function getGz(path: string, saved = false): Promise<any> {
+  const res = await (saved ? fetch(`${BLOB}/${path}`, { next: { revalidate: 3600 } }) : fetch(`${BLOB}/${path}?t=${Date.now()}`, { cache: 'no-store' }));
   if (!res.ok) throw new Error(`${path}: ${res.status}`);
   return JSON.parse(gunzipSync(Buffer.from(await res.arrayBuffer())).toString('utf8'));
 }
 async function getJson(path: string): Promise<any> {
-  const res = await fetch(`${BLOB}/${path}`, { next: { revalidate: REVALIDATE } });
+  const res = await fetch(`${BLOB}/${path}?t=${Date.now()}`, { cache: 'no-store' });
   if (!res.ok) throw new Error(`${path}: ${res.status}`);
   return res.json();
 }
@@ -31,17 +32,20 @@ export async function buildPropsReport(): Promise<PropsReport> {
     const [kalshi, oddsIndex] = await Promise.all([getGz('kalshi-props/latest.json.gz'), getJson('odds-props/index.json')]);
     const rows = rowsFromSnapshot(kalshi);
     // latest snapshot per event id (path ends with -<eventId>.json.gz; paths sort chronologically)
-    const latest = new Map<string, string>();
+    // The recorder re-reads every upcoming game at least every 8 hours, so older files are finished games.
+    const latest = new Map<string, string>(), oldest = `odds-props/snap/${new Date(Date.now() - 2 * DAY_MS).toISOString().slice(0, 10)}/`;
     for (const s of (oddsIndex.snapshots || []) as Array<{ path: string }>) {
-      const m = s.path.match(/-([0-9a-f]{32})\.json\.gz$/); if (!m) continue;
+      const m = s.path.match(/-([0-9a-f]{32})\.json\.gz$/); if (!m || s.path < oldest) continue;
       const prev = latest.get(m[1]); if (!prev || s.path > prev) latest.set(m[1], s.path);
     }
-    const payloads = await Promise.all([...latest.values()].map(p => getGz(p).catch(() => null)));
+    const payloads = await Promise.all([...latest.values()].map(p => getGz(p, true).catch(() => null)));
     const games: GameInfo[] = []; let rungs: ReturnType<typeof fairRungs> = [];
     for (const p of payloads) {
-      if (!p) continue;
+      const e = p?.event || {};
+      // Kalshi rows are matched by player only, so a line from a started game would be priced against a live
+      // market, or against the player's next game, and show an edge that is not there.
+      if (!(Date.parse(e.commence_time) > Date.now())) continue;
       rungs = rungs.concat(fairRungs(extractLines(p)));
-      const e = p.event || {};
       games.push({ eventId: e.id, away: e.away_team, home: e.home_team, commence: e.commence_time, snapshotTs: p.ts, hoursToKick: p.hoursToKick ?? null });
     }
     games.sort((a, b) => (a.commence || '').localeCompare(b.commence || ''));

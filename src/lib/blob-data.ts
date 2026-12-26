@@ -1,8 +1,8 @@
 import { head } from '@vercel/blob';
+import { freshCache } from './fresh-cache';
 
 /**
- * Fetch prediction data from Vercel Blob on the server side.
- * Used by Server Components to render content without client-side fetching.
+ * Read a prediction file from Vercel Blob now, with no cached copy. Pages should use `freshBlob`.
  *
  * Blob names:
  * - 'prediction-matrix-data.json' (NFL)
@@ -11,18 +11,29 @@ import { head } from '@vercel/blob';
  * - 'cbb-prediction-data.json' (CBB)
  */
 export async function fetchBlobData<T = Record<string, unknown>>(
-  blobName: string,
-  { fresh = false }: { fresh?: boolean } = {}   // true: read the file now, no cached copy
+  blobName: string
 ): Promise<T | null> {
   try {
     const blobMetadata = await head(blobName);
-    const response = fresh
-      ? await fetch(`${blobMetadata.url}?t=${Date.now()}`, { cache: 'no-store' })
-      : await fetch(blobMetadata.url, {
-          next: { revalidate: 1800 }, // 30 minutes — matches cron cadence
-        });
+    const response = await fetch(`${blobMetadata.url}?t=${Date.now()}`, { cache: 'no-store' });
     if (!response.ok) return null;
     return response.json() as Promise<T>;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The part of a prediction file one page needs, never more than 5 minutes old. The page must be
+ * `force-dynamic`. `pick` keeps the shared copy small; a failed read is not kept, so the next visit retries.
+ */
+export async function freshBlob<T, R>(blobName: string, use: string, pick: (data: T) => R): Promise<R | null> {
+  try {
+    return await freshCache(`${use}:${blobName}`, 300, async () => {
+      const data = await fetchBlobData<T>(blobName);
+      if (!data) throw new Error(`Could not read ${blobName}`);
+      return pick(data);
+    });
   } catch {
     return null;
   }

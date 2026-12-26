@@ -1,6 +1,9 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { fetchBlobData, type NFLData } from '@/lib/blob-data';
+import { freshBlob, type NFLData } from '@/lib/blob-data';
+
+// Current for every visitor, including the first after a quiet spell: see fresh-cache.ts.
+export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
   title: 'NFL Power Rankings - Elo Ratings',
@@ -54,7 +57,7 @@ const tiers = [
 ];
 
 export default async function RankingsPage() {
-  const data = await fetchBlobData<NFLData>('prediction-matrix-data.json');
+  const data = await freshBlob('prediction-matrix-data.json', 'rankings', (d: NFLData) => ({ teams: d.teams }));
   const teams = data?.teams || [];
 
   if (teams.length === 0) {

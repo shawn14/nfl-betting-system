@@ -4,7 +4,8 @@ import { normalizeTerminal,TERMINAL_SPORTS,type Source } from './core.ts';
 const BOARD_URL=`${BLOB_BASE}/odds-board/latest.json`;
 async function source(sport:string,url:string):Promise<Source> {
  try {
-  const response=await fetch(url,{next:{revalidate:300},signal:AbortSignal.timeout(15000)});
+  // Read now, never from a cache: old prices must not look current, and the export must match what the page showed.
+  const response=await fetch(`${url}?t=${Date.now()}`,{cache:'no-store',signal:AbortSignal.timeout(15000)});
   if(!response.ok)throw new Error(`HTTP ${response.status}`);
   if(Number(response.headers.get('content-length'))>8*1024*1024)throw new Error('Source exceeds 8 MiB limit');
   const bytes=await response.text();if(Buffer.byteLength(bytes)>8*1024*1024)throw new Error('Source exceeds 8 MiB limit');
