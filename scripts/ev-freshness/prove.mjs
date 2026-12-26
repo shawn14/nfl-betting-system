@@ -15,8 +15,9 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 const root = path.resolve(import.meta.dirname, '../..'), PORT = Number(process.env.EV_PROOF_PORT ?? 3987);
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ev-proof-')), stateFile = path.join(dir, 'state.json');
-// Starts just inside a 5-minute window, and 10 minutes ahead so a copy made at build time has expired.
-const base = Math.ceil(Date.now() / 300_000) * 300_000 + 601_000 - Date.now();
+// Starts just inside a 5-minute window, days ahead: a copy made at build time has expired, and a random
+// day keeps this run away from copies an earlier run left in .next/cache.
+const WINDOW = 300_000, base = (Math.ceil(Date.now() / WINDOW) + 288 * (2 + Math.floor(Math.random() * 3000))) * WINDOW + 1000 - Date.now();
 const state = { offset: base, price: 101, hang: false };
 const save = change => { Object.assign(state, change); fs.writeFileSync(stateFile + '.new', JSON.stringify(state)); fs.renameSync(stateFile + '.new', stateFile); };
 const calls = () => { try { return fs.readFileSync(stateFile + '.calls', 'utf8').trim().split('\n').length; } catch { return 0; } };
