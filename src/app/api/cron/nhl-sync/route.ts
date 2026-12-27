@@ -72,6 +72,8 @@ interface HistoricalOdds {
   vegasTotal: number;
   mlHome?: number;            // latest pregame moneyline (forecast v2)
   mlAway?: number;
+  overPrice?: number | null;  // over/under prices at vegasTotal; null when the latest line came without them
+  underPrice?: number | null;
   forecast?: unknown;         // forecast saved before the start, graded later
   capturedAt: string;
   lockedAt?: string;
@@ -100,7 +102,7 @@ interface BlobState {
 }
 
 // Fetch odds from ESPN's FREE odds API (no API key needed!) - with retry logic
-async function fetchESPNOdds(eventId: string, retries = 2): Promise<{ homeSpread: number; total: number; homeML?: number; awayML?: number } | null> {
+async function fetchESPNOdds(eventId: string, retries = 2): Promise<{ homeSpread: number; total: number; homeML?: number; awayML?: number; overPrice: number | null; underPrice: number | null } | null> {
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
       const url = `https://sports.core.api.espn.com/v2/sports/hockey/leagues/nhl/events/${eventId}/competitions/${eventId}/odds`;
@@ -120,6 +122,8 @@ async function fetchESPNOdds(eventId: string, retries = 2): Promise<{ homeSpread
         total,
         homeML: odds.homeTeamOdds?.moneyLine,
         awayML: odds.awayTeamOdds?.moneyLine,
+        overPrice: odds.overOdds ?? null,
+        underPrice: odds.underOdds ?? null,
       };
     } catch (error) {
       if (attempt < retries) {
@@ -569,6 +573,8 @@ export async function GET(request: Request) {
             capturedAt: now.toISOString(),
             mlHome: espnOdds.homeML,
             mlAway: espnOdds.awayML,
+            overPrice: espnOdds.overPrice,
+            underPrice: espnOdds.underPrice,
           };
         } else {
           if (espnOdds.homeML !== undefined && espnOdds.awayML !== undefined) { storedOdds.mlHome = espnOdds.homeML; storedOdds.mlAway = espnOdds.awayML; }
@@ -576,6 +582,9 @@ export async function GET(request: Request) {
           storedOdds.lastSeenTotal = espnOdds.total;
           storedOdds.vegasSpread = espnOdds.homeSpread;
           storedOdds.vegasTotal = espnOdds.total;
+          // Always written with the total, so a price can never be read against another line.
+          storedOdds.overPrice = espnOdds.overPrice;
+          storedOdds.underPrice = espnOdds.underPrice;
           storedOdds.lastUpdatedAt = now.toISOString();
         }
       }

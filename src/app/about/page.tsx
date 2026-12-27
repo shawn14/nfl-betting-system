@@ -258,7 +258,7 @@ export default async function AboutPage() {
             <div className="flex gap-3">
               <span className="text-red-600 font-bold shrink-0">Step 3</span>
               <div>
-                <strong>Move off the line only when it is earned</strong> - Tested on past games, our ratings improved the market number in one place: NHL totals. Everywhere else we publish the market number and make no spread or total pick.
+                <strong>Move off the line only when it is earned</strong> - Tested on past games, one number could be improved: the NHL total, using the over/under prices and our ratings. Everywhere else we publish the market number and make no spread or total pick.
               </div>
             </div>
             <div className="flex gap-3">

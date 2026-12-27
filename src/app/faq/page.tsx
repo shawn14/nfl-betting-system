@@ -87,7 +87,7 @@ const faqs = [
     questions: [
       {
         q: 'How are betting predictions calculated?',
-        a: 'The win probability comes from the moneyline with the bookmaker margin removed, or from the point spread when there is no moneyline. Spread and total forecasts start at the market line; only NHL totals are adjusted by our own ratings. Games without a line use our ratings alone.',
+        a: 'The win probability comes from the moneyline with the bookmaker margin removed, or from the point spread when there is no moneyline. Spread and total forecasts start at the market line; only NHL totals are adjusted, using the over/under prices and our own ratings. Games without a line use our ratings alone.',
       },
       {
         q: 'How accurate are your picks?',

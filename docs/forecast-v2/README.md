@@ -15,7 +15,7 @@ Kalshi desk (`docs/SMARTER-DESK.md`, `docs/EDGE-REVIEW-2026-11-13.md`): use the 
 
 ## The forecast
 
-`src/lib/forecast-v2.ts`. Winner: de-vigged moneyline, else spread, else our ratings. Spread: the line, no pick. Total: the line; NHL moves 60% toward our ratings. All parameters were fit on games through 2026-09-25.
+`src/lib/forecast-v2.ts`. Winner: de-vigged moneyline, else spread, else our ratings. Spread: the line, no pick. Total: the line; NHL reads the over/under price and moves halfway to our ratings (60% from the line when there is no price). All parameters were fit on games through 2026-09-25.
 
 ## Evidence
 
@@ -37,9 +37,34 @@ Limits:
 - WNBA was left out of the holdout by mistake. Its 23 games from 2026-09-27 on, first seen in the production log on 2026-12-24: v2 14-9 (60.9%, log loss 0.6651), old 18-5 (78.3%, 0.6102). Too few games to judge, but v2 did worse. Including them, winners are 68.1% against 64.2% over 1,587 games. The 642-game archive favors the market.
 - This is better forecasting, not a betting edge. A forecast equal to the market cannot beat the market's price. NHL totals leans won 51.5% on the archive and lost 5.2% at real prices.
 
+## 2026-12-27 check: NHL totals now read the price (v2.1)
+
+Shawn asked whether v2 is working and what to adjust. Winner, spread and all non-NHL forecasts are unchanged.
+
+**Live so far.** 30 games saved before the start (Dec 25 to 27): v2 20-9, old formula 21-9. NHL favored the old formula. Far too few to judge either way.
+
+**This season with real moneylines.** The holdout above had to rebuild probabilities from spreads. The odds recorder keeps DraftKings moneylines from about an hour or more before the start, which is what v2 uses live. On 1,680 games: winners 68.6% against 64.5%, log-loss gain 0.0560 [0.0389, 0.0730]. By sport: NBA +0.0433 and NHL +0.0327 (both intervals above zero), college +0.1455, NFL -0.0097 [-0.0427, 0.0233], WNBA -0.0515 on 23 games.
+
+**Changed.** NHL books hang 5.5 or 6.5 and move the price instead. The total now starts at `line + 2.3 x normal quantile(over probability)` and moves halfway to our ratings. The 2.3 is `RESULT_SIGMA.nhl.total`; the half was fit on the archive (best weight 0.507) and frozen before this season was opened. Without a price it is the old rule, 60% from the line.
+
+| Squared error of the total | Games | Line | v2 | v2.1 |
+|---|---:|---:|---:|---:|
+| Archive 2023-26 (used to fit) | 4,184 | 5.3870 | 5.3197 | 5.3129 |
+| 2026-27 through Dec 23 | 590 | 5.4873 | 5.4554 | 5.4303 |
+
+On this season through Dec 26 (601 games) the gain over v2 was 0.0260 [0.0075, 0.0445]. The archive gain alone is not significant (0.0067 [-0.0052, 0.0187]). Price with no ratings did better this season (0.0554) but worse on the archive, so it was not swapped in after the fact. The lean picks the right side 51% of the time: still not a bet.
+
+**Tested and not changed.**
+- Blending our ratings or the old Elo into the winner: no gain in any sport.
+- Taking the winner price about an hour later: -0.0001 log loss [-0.0012, 0.0010] on 1,475 games. Pinnacle or a 10-book median instead of DraftKings: also no difference. Later spreads and totals were slightly closer, too little to change the lock for.
+- Over/under prices in the other sports: no reliable gain.
+- Letting past lines move our ratings (only matters before a line exists): a clear gain in college, where the board shows no game without a line, and none in NBA or NHL three days ahead.
+
+These comparisons looked at this season, so it is no longer an untouched holdout. Judge v2.1 on games saved from now on.
+
 ## Forward record
 
-Each sync writes the current forecast, new and old, to the game's `oddsLocks` record until the start, then grades that saved copy. `backtest.record.live` is that record; `replay` is earlier games rebuilt from locked lines. The old formula still runs and keeps its own Firestore rows (`2026-09-11-freeze`), unpublished. The separate measurement collector stays off.
+Each sync writes the current forecast, new and old, to the game's `oddsLocks` record until the start, then grades that saved copy. A forecast saved under an earlier published version stays live and is graded as it was shown (`PUBLISHED_VERSIONS`); add to that list when bumping the version. `backtest.record.live` is that record; `replay` is earlier games rebuilt from locked lines. The old formula still runs and keeps its own Firestore rows (`2026-09-11-freeze`), unpublished. The separate measurement collector stays off.
 
 ## Two rules for code that reads this
 
