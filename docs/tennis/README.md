@@ -40,3 +40,9 @@ In a one-off check, mixing 5 to 30% of the ratings into the price lowered log lo
 ## Ratings and their source
 
 `src/data/tennis-ratings.json` holds 14,203 players active in the last two years, built by `node scripts/tennis/seed.mjs 2026-12-25` from 480,573 results since 2021. Results: Valuebetennis, https://www.valuebetennis.com/donnees.htm, CC BY 4.0, by way of a GitHub copy; ratings are our own calculation. After that date Kalshi's settled singles move the ratings. Only a new install reads the file, so rebuilding it does not change a running board.
+
+## Checking a preview
+
+Open `/api/cron/tennis-sync?dry=1` on the Vercel preview. It reads live Kalshi and stores nothing. `failed` lists series that could not be read, `unreadable` lists events that are not two named players, and `notListed` lists scheduled matches with no open market on the board.
+
+First live run, 2026-12-28 10:56 UTC: 12 matches (7 ITF, 3 doubles, 2 Six Kings Slam), none unreadable. Two result reads were refused with 429 because four requests ran at once, so requests now go one at a time.
