@@ -6,14 +6,17 @@
  * on the market's winner or spread number. So:
  *   winner  de-vigged moneyline -> else the spread -> else our own attack/defence ratings
  *   spread  the market line (no lean: nothing we tested beats it)
- *   total   the market line; NHL moves 60% of the way to our ratings, the one adjustment that held up
+ *   total   the market line. NHL only: first read the over/under PRICE (6.5 with the under at -135 means fewer
+ *           than 6.5 goals), then move halfway to our ratings. No price -> 60% of the way from the line.
  * No line yet -> ratings only, which also beat the old formula on log loss outside the NFL.
  *
  * Pure: no network, clock or storage. The crons and scripts/forecast-v2/*.mjs share this file.
  */
-import { devigTwoWay, normCdf, overround } from './fair-value.ts';
+import { devigTwoWay, invNormCdf, normCdf, overround } from './fair-value.ts';
 
-export const FORECAST_VERSION = '2026-12-24-market-anchored-v2';
+export const FORECAST_VERSION = '2026-12-27-market-anchored-v2.1';
+/** Forecasts saved before the start under these versions are still live forecasts; each is graded as it was published. */
+export const PUBLISHED_VERSIONS: readonly string[] = ['2026-12-24-market-anchored-v2', FORECAST_VERSION];
 export type V2Sport = 'nfl' | 'nba' | 'nhl' | 'cbb' | 'wnba';
 
 /** Fit once on games through 2026-09-25 (scripts/forecast-v2/README in docs). Do not re-tune on graded rows. */
@@ -21,7 +24,7 @@ export const V2_PARAMS: Record<V2Sport, {
   k: number; carry: number; km: number;       // ratings step, season carry-over, league-mean step
   mean: number; homeEdge: number;             // cold-start league scoring and home edge (per team)
   zMarket: number | null; zRatings: number;   // points -> win probability
-  totalWeight: number;                        // share of (ratings - line) added to the market total
+  totalWeight: number;                        // share of (ratings - line) added to the market total (NHL: when the total has no price)
 }> = {
   nfl:  { k: 0.10, carry: 0.50, km: 0.005, mean: 22,  homeEdge: 1.5,   zMarket: 10.12, zRatings: 12.29, totalWeight: 0 },
   nba:  { k: 0.04, carry: 0.50, km: 0.002, mean: 112, homeEdge: 1.25,  zMarket: 12.25, zRatings: 12.60, totalWeight: 0 },
@@ -29,6 +32,12 @@ export const V2_PARAMS: Record<V2Sport, {
   cbb:  { k: 0.18, carry: 0.85, km: 0.002, mean: 72,  homeEdge: 2.25,  zMarket: 10.65, zRatings: 17.35, totalWeight: 0 },
   wnba: { k: 0.06, carry: 0.50, km: 0.002, mean: 84,  homeEdge: 1.25,  zMarket: 12.46, zRatings: 11.13, totalWeight: 0 },
 };
+/**
+ * NHL books hang only a few totals (5.5, 6.5) and move the price instead, so the price carries information the
+ * line does not. sd = goals per normal quantile (RESULT_SIGMA.nhl.total); weight fit on the archive through
+ * 2026-06 only. Other sports: over/under prices barely move and adding them did not help.
+ */
+const NHL_PRICED_TOTAL = { sd: 2.3, weight: 0.5 };
 /** NHL "spreads" are always the ±1.5 puck line: only its side is informative. Archive win rates. */
 const PUCK_LINE_HOME_WIN = { favourite: 0.603, underdog: 0.430 };
 const RESULT_LAG_MS = 4 * 3600 * 1000;        // a game cannot inform another that started < 4h later
@@ -116,7 +125,10 @@ export class Ratings {
 
 // ------------------------------------------------------------------------------------ forecast
 
-export interface MarketLine { spread?: number | null; total?: number | null; mlHome?: number | null; mlAway?: number | null }
+export interface MarketLine {
+  spread?: number | null; total?: number | null; mlHome?: number | null; mlAway?: number | null;
+  overPrice?: number | null; underPrice?: number | null;   // American, quoted at `total`
+}
 export interface ForecastV2 {
   homeScore: number; awayScore: number; spread: number; total: number; homeWinProb: number;
   basis: 'moneyline' | 'spread' | 'ratings';
@@ -137,15 +149,33 @@ export function marketWinProb(sport: V2Sport, line: MarketLine): { p: number; ba
   return fromSpread === null ? null : { p: fromSpread, basis: 'spread' };
 }
 
+/** Goals the over/under price adds to (or takes from) the posted NHL total; null when the quote is unusable. */
+export function pricedTotalShift(line: MarketLine): number | null {
+  const { overPrice: o, underPrice: u } = line;
+  if (!finite(o) || !finite(u) || Math.abs(o) < 100 || Math.abs(u) < 100) return null;
+  const margin = overround(o, u), p = devigTwoWay(o, u, 'power');
+  // A main total is priced near even; anything further out is an alternate line or a broken quote.
+  if (margin <= -0.005 || margin >= 0.15 || Math.abs(p - 0.5) > 0.15) return null;
+  return NHL_PRICED_TOTAL.sd * invNormCdf(p);
+}
+
+function totalForecast(sport: V2Sport, ownTotal: number, line: MarketLine): number {
+  if (!finite(line.total) || line.total <= 0) return ownTotal;
+  const shift = sport === 'nhl' ? pricedTotalShift(line) : null;
+  if (shift === null) return line.total + V2_PARAMS[sport].totalWeight * (ownTotal - line.total);
+  const fair = line.total + shift;
+  return fair + NHL_PRICED_TOTAL.weight * (ownTotal - fair);
+}
+
 export function forecastV2(sport: V2Sport, own: { home: number; away: number }, line: MarketLine): ForecastV2 {
-  const { totalWeight, zRatings } = V2_PARAMS[sport];
+  const { zRatings } = V2_PARAMS[sport];
   const ownSpread = own.away - own.home, ownTotal = own.home + own.away;
   const win = marketWinProb(sport, line);
   const homeWinProb = win?.p ?? normCdf(-ownSpread / zRatings);
   // The puck line is not a margin forecast; keep our own expected margin for NHL scores.
   const margin = finite(line.spread) && sport !== 'nhl' ? line.spread
     : win ? -invert(homeWinProb, zRatings) : ownSpread;
-  const total = finite(line.total) && line.total > 0 ? line.total + totalWeight * (ownTotal - line.total) : ownTotal;
+  const total = totalForecast(sport, ownTotal, line);
   return {
     homeScore: r1(Math.max(0, (total - margin) / 2)), awayScore: r1(Math.max(0, (total + margin) / 2)),
     spread: sport === 'nhl' && finite(line.spread) ? line.spread : finite(line.spread) ? line.spread : Math.round(ownSpread * 2) / 2,

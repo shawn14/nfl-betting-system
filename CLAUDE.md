@@ -17,6 +17,7 @@ Shawn lifted the 2026-09-11 freeze for one change: the published forecast is now
 - `homeWinProbability` is a 0-1 fraction in every sport. College used to publish 0-100.
 - The record to trust is `backtest.record.live`: forecasts saved on `oddsLocks.<gameId>.forecast` before the start. Never write that field after the start, and never fetch a line after the start.
 - Parameters were fit through 2026-09-25 and confirmed once. Do not re-tune on graded rows; a new version needs a new `FORECAST_VERSION` and a fresh holdout.
+- 2026-12-27, v2.1: NHL totals read the over/under price (`overPrice`/`underPrice`, always stored together with `vegasTotal`). Nothing else changed. Bumping `FORECAST_VERSION` means adding it to `PUBLISHED_VERSIONS`, or every saved live forecast is regraded as a replay. What was tested and rejected is in the README: do not retest it on the same games.
 - The freeze still covers everything else: EV rule, line-shop thresholds, measurement research files.
 
 ## Evaluation correction — 2026-10-15 audit

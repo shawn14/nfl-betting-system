@@ -6,7 +6,7 @@
  * out are rebuilt from the locked pregame line and earlier results only: basis "replay", counted apart.
  */
 import seeds from '../data/ratings-seed.json' with { type: 'json' };
-import { FORECAST_VERSION, Ratings, forecastV2, winnerLevel, seasonOf, type ForecastV2, type MarketLine, type RatingsSeed, type V2Sport } from './forecast-v2.ts';
+import { FORECAST_VERSION, PUBLISHED_VERSIONS, Ratings, forecastV2, winnerLevel, seasonOf, type ForecastV2, type MarketLine, type RatingsSeed, type V2Sport } from './forecast-v2.ts';
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- the syncs publish loosely typed JSON */
 type Json = Record<string, any>;
@@ -33,7 +33,8 @@ export interface V2Record { version: string; live: HeadToHead; replay: HeadToHea
 
 const prob = (x: unknown): number | null => !finite(x) || x < 0 ? null : x <= 1 ? x : x <= 100 ? x / 100 : null;
 const lineOf = (o: Json | undefined, r?: Json): MarketLine => ({
-  spread: o?.vegasSpread ?? r?.vegasSpread, total: o?.vegasTotal ?? r?.vegasTotal, mlHome: o?.mlHome, mlAway: o?.mlAway });
+  spread: o?.vegasSpread ?? r?.vegasSpread, total: o?.vegasTotal ?? r?.vegasTotal, mlHome: o?.mlHome, mlAway: o?.mlAway,
+  overPrice: o?.overPrice, underPrice: o?.underPrice });
 const pct = (w: number, l: number) => w + l ? Math.round(w / (w + l) * 1000) / 10 : 0;
 
 function tally(rows: { p: number; won: boolean }[]): Tally {
@@ -69,12 +70,12 @@ export function publishV2(sport: V2Sport, input: { games: Json[]; results: Json[
     if (at <= seedAt) continue;                       // already inside the seed; never graded as v2
     const own = ratings.record({ id: String(r.gameId), at, home: key(r, 'home'), away: key(r, 'away'), homeScore: r.actualHomeScore, awayScore: r.actualAwayScore });
     const odds = input.odds[r.gameId], saved = odds?.forecast as SavedForecast | undefined;
-    const live = !!saved && saved.version === FORECAST_VERSION && ms(saved.at) < at;
+    const live = !!saved && PUBLISHED_VERSIONS.includes(saved.version) && ms(saved.at) < at;
     const f = live
       ? { homeWinProb: saved.homeWinProb, homeScore: saved.homeScore, awayScore: saved.awayScore, spread: saved.spread, total: saved.total, basis: saved.basis }
       : forecastV2(sport, own, lineOf(odds, r));
     const line = live ? { spread: saved.vegasSpread, total: saved.vegasTotal } : lineOf(odds, r);
-    results.push(gradeRow(r, f, line, live, live ? saved.old : { homeWinProb: prob(r.homeWinProb), spread: r.predictedSpread, total: r.predictedTotal }, new Date(at).toISOString()));
+    results.push(gradeRow(r, f, line, live, live ? saved.old : { homeWinProb: prob(r.homeWinProb), spread: r.predictedSpread, total: r.predictedTotal }, new Date(at).toISOString(), live ? saved.version : FORECAST_VERSION));
   }
 
   const games = input.games.map(entry => {
@@ -86,7 +87,7 @@ export function publishV2(sport: V2Sport, input: { games: Json[]; results: Json[
     const started = at <= now || !['scheduled', 'pre'].includes(String(g.status ?? 'scheduled'));
     const saved = odds?.forecast as SavedForecast | undefined;
     let f: Pick<ForecastV2, 'homeWinProb' | 'homeScore' | 'awayScore' | 'spread' | 'total' | 'basis'>;
-    if (started && saved?.version === FORECAST_VERSION && ms(saved.at) < at) f = saved;
+    if (started && saved && PUBLISHED_VERSIONS.includes(saved.version) && ms(saved.at) < at) f = saved;
     else {
       const graded = started ? results.find(r => r.gameId === g.id) : undefined;
       f = graded ? { homeWinProb: graded.homeWinProb, homeScore: graded.predictedHomeScore, awayScore: graded.predictedAwayScore, spread: graded.predictedSpread, total: graded.predictedTotal, basis: graded.forecastBasis }
@@ -135,14 +136,14 @@ const OLD_PICK_FIELDS = new Set(['spreadPick', 'spreadResult', 'atsResult', 'ouP
   'ouConfidence', 'mlConfidence', 'isHighConviction', 'spreadEdge', 'sixtyPlusFactors', 'restDays']);
 
 function gradeRow(r: Json, f: { homeWinProb: number; homeScore: number; awayScore: number; spread: number; total: number; basis: string },
-  line: MarketLine, live: boolean, previous: PreviousForecast | null, gameTime: string): Json {
+  line: MarketLine, live: boolean, previous: PreviousForecast | null, gameTime: string, version: string): Json {
   const h = r.actualHomeScore, a = r.actualAwayScore, total = h + a;
   const pickHome = f.homeWinProb > 0.5;
   const lean = finite(line.total) && line.total > 0 && Math.abs(f.total - line.total) >= 0.05 ? (f.total > line.total ? 'over' : 'under') : undefined;
   const ou = lean === undefined ? undefined : total === line.total ? 'push' : (total > line.total!) === (lean === 'over') ? 'win' : 'loss';
   // Old-formula picks and flags must not ride along on a v2 row.
   const base = Object.fromEntries(Object.entries(r).filter(([k]) => !OLD_PICK_FIELDS.has(k)));
-  return { ...base, id: String(r.gameId), gameId: r.gameId, gameTime, modelVersion: FORECAST_VERSION, gradedFrom: live ? 'live' : 'replay', forecastBasis: f.basis,
+  return { ...base, id: String(r.gameId), gameId: r.gameId, gameTime, modelVersion: version, gradedFrom: live ? 'live' : 'replay', forecastBasis: f.basis,
     predictedHomeScore: f.homeScore, predictedAwayScore: f.awayScore, predictedSpread: f.spread, predictedTotal: f.total,
     homeWinProb: Math.round(f.homeWinProb * 1000) / 1000, previousHomeWinProb: previous?.homeWinProb ?? null,
     previousSpread: previous?.spread, previousTotal: previous?.total,
