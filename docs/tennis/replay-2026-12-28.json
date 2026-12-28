@@ -1,0 +1,106 @@
+{
+ "kalshiMatches": 62361,
+ "playerNotFound": 6337,
+ "possibleLeakDropped": 607,
+ "tooFewMatches": 2288,
+ "priced": {
+  "all": {
+   "matches": 32404,
+   "price": {
+    "winners": 70.7,
+    "logLoss": 0.5571
+   },
+   "ratings": {
+    "winners": 68.4,
+    "logLoss": 0.5801
+   }
+  },
+  "ATP": {
+   "matches": 4283,
+   "price": {
+    "winners": 67.9,
+    "logLoss": 0.5971
+   },
+   "ratings": {
+    "winners": 65,
+    "logLoss": 0.6209
+   }
+  },
+  "WTA": {
+   "matches": 4217,
+   "price": {
+    "winners": 69,
+    "logLoss": 0.5816
+   },
+   "ratings": {
+    "winners": 66,
+    "logLoss": 0.6032
+   }
+  },
+  "Challenger": {
+   "matches": 10189,
+   "price": {
+    "winners": 68.8,
+    "logLoss": 0.5793
+   },
+   "ratings": {
+    "winners": 66.6,
+    "logLoss": 0.6003
+   }
+  },
+  "ITF": {
+   "matches": 13715,
+   "price": {
+    "winners": 73.5,
+    "logLoss": 0.5206
+   },
+   "ratings": {
+    "winners": 71.5,
+    "logLoss": 0.5452
+   }
+  }
+ },
+ "noPrice": {
+  "all": {
+   "matches": 20725,
+   "ratings": {
+    "winners": 71.1,
+    "logLoss": 0.5629
+   }
+  },
+  "only2026": {
+   "matches": 20595,
+   "ratings": {
+    "winners": 71.2,
+    "logLoss": 0.5624
+   }
+  }
+ },
+ "noPriceByConfidence": [
+  {
+   "forecast": 55,
+   "won": 56,
+   "matches": 5498
+  },
+  {
+   "forecast": 64.9,
+   "won": 66.6,
+   "matches": 5416
+  },
+  {
+   "forecast": 74.9,
+   "won": 76.6,
+   "matches": 4867
+  },
+  {
+   "forecast": 84.7,
+   "won": 85.3,
+   "matches": 3595
+  },
+  {
+   "forecast": 93.7,
+   "won": 93.5,
+   "matches": 1349
+  }
+ ]
+}
