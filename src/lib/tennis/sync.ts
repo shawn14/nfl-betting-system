@@ -4,25 +4,22 @@ import { TENNIS_VERSION, applySettled, buildMatches, milestoneIndex, prune, type
 const HOUR = 3600_000;
 
 /** One full read of Kalshi's tennis. Changes `state` in place; the caller stores it only if this returns. */
-export async function syncTennis(state: TennisState, previous: TennisBoard | null, seedThrough: string, now = Date.now()): Promise<{ board: TennisBoard; graded: Graded[]; unreadable: string[] }> {
+export async function syncTennis(state: TennisState, previous: TennisBoard | null, seedThrough: string, now = Date.now()): Promise<{ board: TennisBoard; graded: Graded[]; unreadable: string[]; notListed: string[] }> {
   // No start times means no way to know what is still a forecast, so a failed read here stops the sync.
   const list = await matchMilestones(now - 48 * HOUR), milestones = milestoneIndex(list);
   const extra = list.map(m => m.details?.main_game_event_ticker).filter(e => !!e).map(e => seriesOf(e!)).filter(s => /MATCH$|DOUBLES$/.test(s));
   const series = [...new Set([...Object.keys(SERIES), ...extra])];
 
   const settled: KalshiMarket[] = [], open: KalshiMarket[] = [], failed: string[] = [], settledTo = { ...state.settledTo };
-  const queue = [...series];
-  await Promise.all(Array.from({ length: 4 }, async () => {
-    for (let s = queue.shift(); s; s = queue.shift()) {
-      try {
-        // An hour of overlap, because a result can be posted a little after its own time stamp.
-        settled.push(...await settledMarkets(s, (state.settledTo[s] ?? now - 24 * HOUR) - HOUR));
-        settledTo[s] = now;
-      } catch (error) { console.error(`tennis: results of ${s}`, error); failed.push(`${s} results`); }
-      try { open.push(...await openMarkets(s)); }
-      catch (error) { console.error(`tennis: prices of ${s}`, error); failed.push(s); }
-    }
-  }));
+  for (const s of series) {
+    try {
+      // An hour of overlap, because a result can be posted a little after its own time stamp.
+      settled.push(...await settledMarkets(s, (state.settledTo[s] ?? now - 24 * HOUR) - HOUR));
+      settledTo[s] = now;
+    } catch (error) { console.error(`tennis: results of ${s}`, error); failed.push(`${s} results`); }
+    try { open.push(...await openMarkets(s)); }
+    catch (error) { console.error(`tennis: prices of ${s}`, error); failed.push(s); }
+  }
   if (series.every(s => failed.includes(s))) throw new Error('Kalshi prices could not be read');
 
   const graded = applySettled(state, settled, seedThrough, milestones);
@@ -38,6 +35,9 @@ export async function syncTennis(state: TennisState, previous: TennisBoard | nul
     generated, version: TENNIS_VERSION, since: previous?.since ?? generated, record: state.record, recent: state.recent, failed,
     matches: [...matches, ...kept].sort((x, y) => (x.start ?? '9').localeCompare(y.start ?? '9')),
   };
-  return { board, graded, unreadable };
+  // Matches on Kalshi's schedule that are still ahead but not on the board, so a gap in coverage is visible.
+  const listed = new Set(board.matches.map(m => m.event));
+  const notListed = [...new Set(list.filter(m => Date.parse(m.start_date ?? '') > now).map(m => m.details?.main_game_event_ticker).filter(e => !!e && !listed.has(e)))] as string[];
+  return { board, graded, unreadable, notListed };
 }
 

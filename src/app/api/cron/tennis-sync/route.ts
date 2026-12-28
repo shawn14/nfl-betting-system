@@ -30,7 +30,7 @@ export async function GET(request: Request) {
     const [stored, previous] = await Promise.all([read<TennisState>(STATE), read<TennisBoard>(BOARD)]);
     if (!dry && stored && started - Date.parse(stored.updated) < 120_000) return NextResponse.json({ ok: true, skipped: 'synced less than 2 minutes ago' });
     const state = stored ?? newState(seed as unknown as Parameters<typeof newState>[0]);
-    const { board, graded, unreadable } = await syncTennis(state, previous, seed.through);
+    const { board, graded, unreadable, notListed } = await syncTennis(state, previous, seed.through);
     if (dry) {
       const groups: Record<string, Record<string, number>> = {};
       for (const m of board.matches) {
@@ -40,7 +40,7 @@ export async function GET(request: Request) {
         if (!m.start) g.noStart++;
       }
       const samples = Object.keys(groups).flatMap(g => board.matches.filter(m => m.group === g && !m.started).slice(0, 4));
-      return NextResponse.json({ ok: true, dry, groups, ratingMoves: Object.keys(state.applied).length, saved: Object.keys(state.saved).length, graded: graded.length, failed: board.failed, unreadable, boardBytes: JSON.stringify(board).length, samples, ms: Date.now() - started });
+      return NextResponse.json({ ok: true, dry, groups, ratingMoves: Object.keys(state.applied).length, saved: Object.keys(state.saved).length, graded: graded.length, failed: board.failed, unreadable, notListed, boardBytes: JSON.stringify(board).length, samples, ms: Date.now() - started });
     }
     // The graded rows first: they are the evidence behind the record kept in the state.
     if (graded.length) await put(`tennis/graded/${board.generated.slice(0, 10)}/${board.generated.slice(11, 16).replace(':', '')}.json`, JSON.stringify(graded), options);
@@ -48,7 +48,7 @@ export async function GET(request: Request) {
     await put(BOARD, JSON.stringify(board), options);
     return NextResponse.json({
       ok: true, matches: board.matches.length, forecasts: board.matches.filter(m => m.forecast).length,
-      graded: graded.length, failed: board.failed, unreadable, ms: Date.now() - started,
+      graded: graded.length, failed: board.failed, unreadable, notListed, ms: Date.now() - started,
     });
   } catch (error) {
     console.error('tennis-sync failed:', error);

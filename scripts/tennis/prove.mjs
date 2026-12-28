@@ -42,7 +42,7 @@ near(find(E.price).forecast.a, (0.6 + 0.62) / 2); assert.equal(find(E.price).for
 assert.equal(find(E.rate).forecast.source, 'ratings', 'A 70-cent-wide quote is not a price');
 near(find(E.rate).forecast.a, winChance(seed.ratings[`men|${n1}`][0], seed.ratings[`men|${n2}`][0]));
 assert(seed.ratings[`men|${n1}`][1] >= MIN_MATCHES);
-assert.equal(find(E.dbl).group, 'Doubles'); assert.equal(find(E.none).forecast, null);
+assert.deepEqual((await sync(0)).notListed, []); assert.equal(find(E.dbl).group, 'Doubles'); assert.equal(find(E.none).forecast, null);
 assert.equal(find(E.fresh).group, 'Team and exhibition', 'A series Kalshi adds later is shown');
 assert(find(E.late).forecast && !state.saved[E.late], 'Without a start time the forecast is shown but never graded');
 console.log('✓ every match listed; close price, else ratings, else no forecast');

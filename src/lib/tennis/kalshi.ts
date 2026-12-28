@@ -51,16 +51,23 @@ export interface Milestone {
   details?: { main_game_event_ticker?: string; status?: string; gender?: string; round?: string; tournament_name?: string };
 }
 
+const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+/** One request at a time, a quarter second apart: a first try with four at once was refused (429) on 2 of 23 series. */
+const GAP_MS = 250;
+let turn: Promise<unknown> = Promise.resolve();
+const nextTurn = () => (turn = turn.then(() => wait(GAP_MS)));
+
 async function get<T>(path: string, params: Record<string, string>): Promise<T> {
   const url = `${API}${path}?${new URLSearchParams(params)}`;
   for (let attempt = 0; ; attempt++) {
+    await nextTurn();
     try {
       const res = await fetch(url, { headers: { Accept: 'application/json' }, cache: 'no-store', signal: AbortSignal.timeout(10_000) });
       if (!res.ok) throw new Error(`Kalshi ${res.status}: ${url}`);
       return await res.json() as T;
     } catch (error) {
-      if (attempt >= 3) throw error;
-      await new Promise(resolve => setTimeout(resolve, 500 * 2 ** attempt));
+      if (attempt >= 4) throw error;
+      await wait(1000 * 2 ** attempt);
     }
   }
 }
