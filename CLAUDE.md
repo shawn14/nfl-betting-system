@@ -64,6 +64,16 @@ Shawn approved main deployment on October 16; [PR6](https://github.com/shawn14/n
 
 **Never trust `prediction.liveOdds` as game-identified prices.** Real provider snapshots showed Pittsburgh–Colorado quotes repeated on later Colorado games (WNBA too); the legacy writer matches either team and drops event identity. Terminal withholds those quotes. Both team names AND exact start time must match the odds-board event, with an unambiguous ID; collection time is not provider-update time. Source equality is necessary but cannot prove semantic identity. The upstream repair now lives in `src/lib/event-odds.ts`; all five writers and live readers use it. Only `event-totals-v1` with exact identity and provider clocks is accepted. `test:odds:identity` replays 22 actual events/200 quotes; 13/66 forecast joins, zero NHL joins, NBA/CBB payloads unverified. See [odds contract](docs/odds-identity/README.md). Native NFL `Date` kickoffs and minute-only ISO timestamps must preserve equivalent instants. The source is included in the approved production release; authenticated sport rendering and normal scheduled writer output require their own observed proof before claiming a site-wide repair. `test:terminal`, `test:terminal:live`, `test:terminal:http` plus the CUA browser proof guard the workspace. No paid collectors for testing.
 
+## Tennis — 2026-12-28
+
+`/tennis` shows every tennis match Kalshi lists: ATP, WTA, Challenger, ITF, doubles, team events and exhibitions. Evidence, rules and limits: [docs/tennis/README.md](docs/tennis/README.md). `npm run test:tennis` (after `npm run build`) before touching it.
+
+- `api/cron/tennis-sync` (every 10 min, public Kalshi data, no key or credits, no trading) writes `tennis-prediction-data.json` (the board), `tennis/state.json` (ratings, saved forecasts, record) and `tennis/graded/`. `?dry=1` reads everything and stores nothing.
+- Winner forecast = the middle of Kalshi's quote when it is at most 10 cents wide, else our Elo ratings. On 32,404 past Kalshi matches the price beat the ratings at every level, so never present tennis forecasts as bets or as better than the price.
+- Start times come from Kalshi milestones. A market's `occurrence_datetime` is about when play should END. A forecast is never changed after the start.
+- Never delete or reset `tennis/state.json`: it holds the forward record. The sync stops when it cannot read it.
+- Ratings start from `src/data/tennis-ratings.json`. The Sackmann tennis files are non-commercial (CC BY-NC-SA): do not use them here.
+
 ## Commands
 
 ```bash

@@ -22,6 +22,7 @@
     "test:ledger": "node --no-warnings scripts/line-shop-ledger-proof.mjs",
     "test:fresh": "node --no-warnings scripts/fresh-prices/prove.mjs",
     "test:espn": "node --no-warnings scripts/espn-timeouts/prove.mjs",
+    "test:tennis": "node --no-warnings scripts/tennis/prove.mjs && node --no-warnings scripts/tennis/prove-page.mjs",
     "test:cbb": "node --no-warnings scripts/cbb-ratings/prove.mjs",
     "test:odds:identity": "node --no-warnings scripts/odds-identity/prove.mjs",
     "test:measurement:provenance:live": "node --no-warnings scripts/measurement/run-proof.mjs --provenance",
