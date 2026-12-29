@@ -58,6 +58,8 @@ all({ price: { quotes: [[0.65, 0.67]] } }); await sync(1); near(find(E.price).fo
 all({ price: { quotes: [[0.9, 0.92]], status: 'live' } }); await sync(1.5);
 near(find(E.price).forecast.a, 0.66); near(find(E.price).priceNow, 0.91);
 all({ price: { quotes: [[0.05, 0.07]] } }); await sync(2.5); near(find(E.price).forecast.a, 0.66); assert(find(E.price).started);
+all({ price: { quotes: [[0.05, 0.07]], start: at(0.5) } }); await sync(2.6);
+assert.equal(find(E.price).forecast, null, 'Kalshi moved the start to before the save: it was not made before play');
 console.log('✓ prices during play never change the saved forecast');
 
 // 4. Results are graded once, move the ratings once, and a match that never started counts for neither.

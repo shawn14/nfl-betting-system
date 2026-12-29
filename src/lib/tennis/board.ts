@@ -108,6 +108,8 @@ export function buildMatches(state: TennisState, markets: KalshiMarket[], milest
       if (forecast && start) state.saved[event] = { group: info.group, start, names, first: a.ticker, forecast };
       else delete state.saved[event];
     }
+    // The start can move earlier after we saved: then the page must not show it as made before play, as in grading.
+    else if (forecast && start && Date.parse(forecast.savedAt) >= Date.parse(start)) forecast = null;
     const side = (m: KalshiMarket, i: 0 | 1): Side => ({ name: names[i], ticker: m.ticker, id: id(m), ask: dollars(m.yes_ask_dollars) });
     matches.push({ event, group: info.group, tournament: details?.tournament_name ?? '', round: details?.round ?? '', start, started, sides: [side(a, 0), side(b, 1)], forecast, priceNow });
   }
